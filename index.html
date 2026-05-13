@@ -1,0 +1,1635 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tower Defense</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #1a1d24;
+    --ink: #e6e8ec;
+    --muted: #8a8f99;
+    --accent: #4fc3f7;
+    --good: #7bd88f;
+    --bad: #ff5d6c;
+    --gold: #f9c74f;
+    --grid: #20242c;
+    --path: #2a2f38;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    height: 100%;
+  }
+  body {
+    display: flex; flex-direction: column; align-items: center;
+    padding: 16px; gap: 12px;
+  }
+  h1 { margin: 0; font-size: 18px; letter-spacing: 1px; color: var(--muted); font-weight: 500; }
+  #game {
+    display: flex; gap: 12px;
+    background: var(--panel);
+    padding: 12px;
+    border-radius: 10px;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.4);
+  }
+  #canvas {
+    background: var(--bg);
+    border-radius: 6px;
+    display: block;
+    cursor: crosshair;
+  }
+  #side {
+    width: 260px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .stat-row {
+    display: flex; justify-content: space-between;
+    padding: 6px 10px;
+    background: var(--bg);
+    border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-row .label { color: var(--muted); }
+  .stat-row .val { font-weight: 600; }
+  .val.gold { color: var(--gold); }
+  .val.good { color: var(--good); }
+  .val.bad { color: var(--bad); }
+  button {
+    appearance: none;
+    background: var(--accent);
+    color: #001019;
+    border: 0;
+    padding: 9px 12px;
+    border-radius: 6px;
+    font-weight: 700;
+    cursor: pointer;
+    letter-spacing: 0.3px;
+    font-size: 13px;
+  }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.secondary { background: var(--panel); color: var(--ink); border: 1px solid #2c313b; }
+  button.danger { background: #5a1e26; color: #ff9faa; border: 1px solid #7a1a25; }
+  button.gold { background: var(--gold); color: #2a1d00; }
+  .btn-row { display: flex; gap: 6px; }
+  .btn-row > button { flex: 1; }
+  .tower-pick { display: flex; flex-direction: column; gap: 6px; }
+  .tower-card {
+    padding: 8px 10px;
+    background: var(--bg);
+    border: 2px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .tower-card.selected { border-color: var(--accent); }
+  .tower-card .name { font-weight: 600; }
+  .tower-card .desc { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .tower-card .stats { color: var(--muted); font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tower-card .cost { color: var(--gold); font-weight: 600; float: right; }
+  .level-pick { display: flex; gap: 6px; }
+  .level-pick button {
+    flex: 1;
+    padding: 7px 6px;
+    font-size: 12px;
+    letter-spacing: 0;
+  }
+  .level-pick button.active { background: var(--accent); color: #001019; }
+  .level-pick button:not(.active) { background: var(--bg); color: var(--ink); border: 1px solid #2c313b; }
+  #levelName {
+    color: var(--ink); font-weight: 600;
+    text-align: center; padding: 4px 0;
+    letter-spacing: 0.5px; font-size: 13px;
+  }
+  .wave-preview {
+    padding: 7px 10px;
+    background: var(--bg); border-radius: 6px;
+    font-size: 11px; color: var(--muted);
+    line-height: 1.5;
+  }
+  .wave-preview .label { color: var(--ink); font-weight: 600; }
+  .wave-preview .none { color: var(--muted); font-style: italic; }
+  .wave-preview .enemy { display: inline-block; margin-right: 6px; }
+  .wave-preview .enemy.fast    { color: #7bd88f; }
+  .wave-preview .enemy.grunt   { color: #ff5d6c; }
+  .wave-preview .enemy.armored { color: #d97a3c; }
+  .wave-preview .enemy.tank    { color: #bf7af0; }
+  .wave-preview .enemy.boss    { color: #e0457b; font-weight: 700; }
+  #msg {
+    text-align: center;
+    color: var(--muted);
+    min-height: 18px;
+    font-size: 12px;
+  }
+  /* Tower panel (visible when a placed tower is selected) */
+  #towerPanel {
+    background: var(--bg);
+    padding: 10px;
+    border-radius: 6px;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+  }
+  #towerPanel.show { display: flex; }
+  .tier-header { display: flex; justify-content: space-between; align-items: center; }
+  .tier-header .tname { font-weight: 700; font-size: 14px; }
+  .tier-pips { display: flex; gap: 3px; }
+  .tier-pips .pip { width: 8px; height: 8px; border-radius: 50%; background: #333; }
+  .tier-pips .pip.on { background: var(--gold); }
+  .stat-line {
+    display: flex; justify-content: space-between;
+    font-size: 12px; font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .stat-line .delta { color: var(--good); }
+  .priority-row {
+    display: flex; gap: 6px; align-items: center;
+    font-size: 12px;
+  }
+  .priority-row label { color: var(--muted); }
+  .priority-row select {
+    flex: 1;
+    background: var(--panel); color: var(--ink);
+    border: 1px solid #2c313b; border-radius: 4px;
+    padding: 4px;
+    font-size: 12px;
+  }
+  .overlay {
+    position: fixed; inset: 0;
+    display: none;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.7);
+    z-index: 10;
+  }
+  .overlay.show { display: flex; }
+  .overlay .box {
+    background: var(--panel);
+    padding: 28px 36px;
+    border-radius: 10px;
+    text-align: center;
+    min-width: 340px;
+  }
+  .overlay h2 { margin: 0 0 6px; font-size: 28px; }
+  .overlay .stars {
+    font-size: 32px; letter-spacing: 4px;
+    color: var(--gold); margin: 4px 0 8px;
+  }
+  .overlay p { color: var(--muted); margin: 0 0 18px; }
+  .overlay .actions { display: flex; gap: 10px; justify-content: center; }
+  .overlay details {
+    margin: 10px auto 14px; max-width: 540px;
+    background: var(--bg); border-radius: 6px; padding: 8px 12px;
+    text-align: left;
+  }
+  .overlay summary {
+    cursor: pointer; color: var(--muted);
+    font-size: 12px; letter-spacing: 1px; user-select: none;
+  }
+  .overlay summary:hover { color: var(--ink); }
+  .overlay textarea {
+    width: 100%; height: 240px;
+    margin-top: 8px;
+    background: #0a0c10; color: var(--ink);
+    border: 1px solid #2c313b; border-radius: 4px;
+    padding: 8px;
+    font: 11px/1.45 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre;
+    resize: vertical;
+  }
+  .overlay .copy-row { display: flex; gap: 8px; margin-top: 6px; }
+  .overlay .copy-row button { flex: 1; padding: 6px; font-size: 12px; }
+  .pause-banner {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.55); color: var(--ink);
+    padding: 4px 10px; border-radius: 4px;
+    font-size: 12px; letter-spacing: 2px;
+    pointer-events: none; opacity: 0;
+    transition: opacity 0.1s;
+  }
+  .pause-banner.show { opacity: 1; }
+  #canvasWrap { position: relative; }
+</style>
+</head>
+<body>
+
+<h1>TOWER DEFENSE</h1>
+
+<div id="game">
+  <div id="canvasWrap">
+    <canvas id="canvas" width="640" height="480"></canvas>
+    <div class="pause-banner" id="pauseBanner">PAUSED</div>
+  </div>
+  <div id="side">
+    <div id="levelName">Level 1</div>
+    <div class="level-pick" id="levelPick"></div>
+
+    <div class="stat-row"><span class="label">Lives</span><span class="val good" id="lives">20</span></div>
+    <div class="stat-row"><span class="label">Gold</span><span class="val gold" id="gold">20</span></div>
+    <div class="stat-row"><span class="label">Wave</span><span class="val" id="wave">0 / 10</span></div>
+    <div id="wavePreview" class="wave-preview"></div>
+
+    <div id="buildPanel">
+      <div class="tower-pick" id="towerPick"></div>
+    </div>
+
+    <div id="towerPanel">
+      <div class="tier-header">
+        <span class="tname" id="tpName">Arrow</span>
+        <span class="tier-pips" id="tpPips"></span>
+      </div>
+      <div id="tpStats"></div>
+      <div class="priority-row">
+        <label>Target:</label>
+        <select id="tpPriority">
+          <option value="first">First</option>
+          <option value="last">Last</option>
+          <option value="strong">Strongest</option>
+          <option value="close">Closest</option>
+        </select>
+      </div>
+      <button id="tpUpgrade" class="gold">Upgrade</button>
+      <div class="btn-row">
+        <button id="tpSell" class="danger">Sell</button>
+        <button id="tpClose" class="secondary">Back</button>
+      </div>
+    </div>
+
+    <button id="startBtn">Start Wave</button>
+    <div class="btn-row">
+      <button id="speedBtn" class="secondary">Speed: 1x</button>
+      <button id="pauseBtn" class="secondary">Pause</button>
+    </div>
+    <div id="msg">Place towers, then start a wave.</div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="box">
+    <h2 id="ovTitle">Game Over</h2>
+    <div class="stars" id="ovStars"></div>
+    <p id="ovText"></p>
+    <details open>
+      <summary>ALPHA REPORT</summary>
+      <textarea id="ovReport" readonly></textarea>
+      <div class="copy-row">
+        <button id="ovCopy" class="secondary">Copy Report</button>
+      </div>
+    </details>
+    <div class="actions">
+      <button id="ovReplay">Replay Level</button>
+      <button id="ovNext" class="secondary" style="display:none">Next Level</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ---------- Constants ----------
+const CELL = 32;
+const COLS = 20;
+const ROWS = 15;
+const W = COLS * CELL;
+const H = ROWS * CELL;
+const SELL_REFUND = 0.7;
+const EARLY_START_BONUS = 5;
+
+// ---------- Enemy types ----------
+const ENEMY_TYPES = {
+  fast:    { name: "Scout",   hp: 30,   speed: 115, damage: 1, reward: 2,   color: "#7bd88f", outline: "#2c5e3a", size: 7  },
+  grunt:   { name: "Grunt",   hp: 44,   speed: 65,  damage: 2, reward: 2,   color: "#ff5d6c", outline: "#7a1a25", size: 10 },
+  armored: { name: "Armored", hp: 90,   speed: 50,  damage: 2, reward: 4,   color: "#d97a3c", outline: "#7a4220", size: 12 },
+  tank:    { name: "Tank",    hp: 600,  speed: 32,  damage: 3, reward: 15,  color: "#bf7af0", outline: "#52297a", size: 14 },
+  boss:    { name: "Boss",    hp: 1200, speed: 28,  damage: 5, reward: 45,  color: "#e0457b", outline: "#7a1845", size: 18 },
+};
+
+// ---------- Towers (tier system) ----------
+// Each tower has 3 tiers. costs[0] = placement cost; costs[1]/[2] = upgrade cost from previous tier.
+const TOWER_TIERS = {
+  basic: [
+    { name: "Arrow",     desc: "Workhorse single target.",   cost: 20, range: 64, damage: 22, fireRate: 1.2, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 360 },
+    { name: "Arrow II",  desc: "Sharper, longer reach.",     cost: 25, range: 72, damage: 32, fireRate: 1.4, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 380 },
+    { name: "Arrow III", desc: "Sniper. Devastating.",       cost: 40, range: 80, damage: 50, fireRate: 1.6, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 400 },
+  ],
+  rapid: [
+    { name: "Rapid",     desc: "Anti-swarm. Short range.",   cost: 45, range: 50, damage: 22, fireRate: 3.5, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 480 },
+    { name: "Rapid II",  desc: "Faster cadence.",            cost: 55, range: 55, damage: 28, fireRate: 4.5, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 510 },
+    { name: "Rapid III", desc: "Buzzsaw.",                   cost: 80, range: 60, damage: 36, fireRate: 5.5, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 540 },
+  ],
+  cannon: [
+    { name: "Cannon",     desc: "Anti-tank. Long, splashy.", cost: 100, range: 96,  damage: 130, fireRate: 0.6, splash: 45, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 280 },
+    { name: "Cannon II",  desc: "Bigger boom.",              cost: 130, range: 108, damage: 180, fireRate: 0.7, splash: 55, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 290 },
+    { name: "Cannon III", desc: "Devastator.",               cost: 180, range: 120, damage: 260, fireRate: 0.8, splash: 65, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 300 },
+  ],
+};
+
+function tierDef(type, tier) { return TOWER_TIERS[type][tier]; }
+function towerDef(t) { return TOWER_TIERS[t.type][t.tier]; }
+
+// ---------- Damage type matchup ----------
+// Each tower has strong / neutral / weak interactions vs each enemy type.
+// Arrow → grunts; Rapid → scouts; Cannon → tanks/boss.
+const TYPE_MULTIPLIERS = {
+  basic:  { grunt: 1.5, fast: 1.0, armored: 0.8, tank: 0.7, boss: 1.0 },
+  rapid:  { grunt: 0.5, fast: 1.5, armored: 0.5, tank: 0.4, boss: 0.6 },
+  cannon: { grunt: 0.8, fast: 0.5, armored: 1.6, tank: 1.5, boss: 1.4 },
+};
+function matchupMult(towerType, enemyType) {
+  const m = TYPE_MULTIPLIERS[towerType];
+  return m ? (m[enemyType] ?? 1.0) : 1.0;
+}
+function matchupSummary(towerType) {
+  const m = TYPE_MULTIPLIERS[towerType];
+  const entries = Object.entries(m).map(([k, v]) => [ENEMY_TYPES[k].name, v]);
+  entries.sort((a, b) => b[1] - a[1]);
+  const best = entries[0];
+  const worst = entries[entries.length - 1];
+  const fmt = v => v >= 1 ? `+${Math.round((v - 1) * 100)}%` : `${Math.round((v - 1) * 100)}%`;
+  return `Best vs ${best[0]} (${fmt(best[1])}) · Weak vs ${worst[0]} (${fmt(worst[1])})`;
+}
+
+// ---------- Accuracy ----------
+const ACCURACY = [
+  { p: 0.25, mult: 0.6, kind: "bad",  tint: "rgba(160,160,160,0.7)" },
+  { p: 0.50, mult: 1.0, kind: "avg",  tint: null },
+  { p: 0.25, mult: 1.4, kind: "good", tint: "#ffffff" },
+];
+function rollAccuracy() {
+  let r = Math.random();
+  for (const a of ACCURACY) { if (r < a.p) return a; r -= a.p; }
+  return ACCURACY[1];
+}
+
+// ---------- Levels and waves ----------
+// Wave format: array of phases. Phase = { type, count, gap, delay?, hpMul?, speedMul?, rewardMul? }
+
+function makeLevel1Waves() {
+  // Pure grunt for first 3 waves (Arrow tutorial). Scouts start appearing wave 4.
+  // Player must now mix Arrow + Rapid to handle both types efficiently.
+  return [
+    [{ type: "grunt", count: 4,  gap: 1.00, hpMul: 0.55 }],
+    [{ type: "grunt", count: 6,  gap: 0.90, hpMul: 0.70 }],
+    [{ type: "grunt", count: 8,  gap: 0.80, hpMul: 0.85 }],
+    [{ type: "grunt", count: 10, gap: 0.75, hpMul: 1.00 },
+     { type: "fast",  count: 3,  gap: 0.45, delay: 2.0, hpMul: 0.85 }],
+    [{ type: "grunt", count: 12, gap: 0.70, hpMul: 1.15 },
+     { type: "fast",  count: 5,  gap: 0.40, delay: 2.0 }],
+    [{ type: "grunt", count: 14, gap: 0.65, hpMul: 1.30, speedMul: 1.05 },
+     { type: "fast",  count: 7,  gap: 0.35, delay: 2.0 }],
+    [{ type: "fast",  count: 14, gap: 0.30 },
+     { type: "grunt", count: 10, gap: 0.55, delay: 2.0, hpMul: 1.30 }],
+    [{ type: "grunt", count: 16, gap: 0.55, hpMul: 1.50, speedMul: 1.10 },
+     { type: "fast",  count: 10, gap: 0.30, delay: 2.0 }],
+    [{ type: "grunt", count: 20, gap: 0.50, hpMul: 1.70, speedMul: 1.15 },
+     { type: "fast",  count: 12, gap: 0.28, delay: 2.0 }],
+    [{ type: "grunt", count: 24, gap: 0.45, hpMul: 1.90, speedMul: 1.25 },
+     { type: "fast",  count: 10, gap: 0.25, delay: 1.5 },
+     { type: "boss",  count: 1,  gap: 0,    delay: 3.0 }],
+  ];
+}
+
+function makeLevel4Waves() {
+  // Linear difficulty step up from L3. New: Armored Grunts force cannon usage
+  // or Arrow upgrades; T2 upgrades are unlocked so the upgrade pyramid begins.
+  return [
+    [{ type: "fast", count: 8, gap: 0.5, hpMul: 0.9 }],
+    [{ type: "fast", count: 10, gap: 0.38 },
+     { type: "grunt", count: 8, gap: 0.6, delay: 1.5 }],
+    [{ type: "grunt", count: 14, gap: 0.45 },
+     { type: "armored", count: 3, gap: 0.8, delay: 2 }],   // armored intro
+    [{ type: "armored", count: 6, gap: 0.7 },
+     { type: "fast", count: 6, gap: 0.3, delay: 1.5 }],
+    [{ type: "tank", count: 1, gap: 0 },
+     { type: "grunt", count: 12, gap: 0.4, delay: 1.5 },
+     { type: "armored", count: 4, gap: 0.7, delay: 1 }],
+    // Mid-boss: full strength boss as a wave-6 spike (hpMul 0.9 = 1080 HP).
+    [{ type: "boss", count: 1, gap: 0, hpMul: 0.9 },
+     { type: "tank", count: 1, gap: 0, delay: 1 },
+     { type: "armored", count: 6, gap: 0.6, delay: 2 }],
+    [{ type: "fast", count: 20, gap: 0.22 },
+     { type: "tank", count: 2, gap: 2.5, delay: 1 }],
+    [{ type: "grunt", count: 16, gap: 0.4, hpMul: 1.2 },
+     { type: "armored", count: 8, gap: 0.5, delay: 1.5 },
+     { type: "tank", count: 3, gap: 2, delay: 1 }],
+    [{ type: "fast", count: 14, gap: 0.22 },
+     { type: "armored", count: 8, gap: 0.5, delay: 1.5, hpMul: 1.15 },
+     { type: "tank", count: 4, gap: 1.8, delay: 1 }],
+    // Finale.
+    [{ type: "fast", count: 28, gap: 0.2, hpMul: 1.3 },
+     { type: "grunt", count: 20, gap: 0.35, delay: 1.5, hpMul: 1.3 },
+     { type: "armored", count: 10, gap: 0.5, delay: 1, hpMul: 1.2 },
+     { type: "tank", count: 7, gap: 1.1, delay: 1, hpMul: 1.4 },
+     { type: "boss", count: 1, gap: 0, delay: 3, hpMul: 1.8 }],
+  ];
+}
+
+function makeLevel3Waves() {
+  // Monotonic difficulty climb, with a mini-boss spike on W6 (forces a Cannon)
+  // before the W10 finale (tank-heavy + full boss).
+  return [
+    [{ type: "fast",  count: 6,  gap: 0.6, hpMul: 0.85 }],
+    [{ type: "fast",  count: 8,  gap: 0.4 },
+     { type: "grunt", count: 6,  gap: 0.7, delay: 1.2 }],
+    [{ type: "grunt", count: 14, gap: 0.5 }],
+    [{ type: "grunt", count: 12, gap: 0.45 },
+     { type: "fast",  count: 5,  gap: 0.35, delay: 1.5 }],
+    // FIRST TANK
+    [{ type: "tank",  count: 1,  gap: 0 },
+     { type: "grunt", count: 10, gap: 0.45, delay: 1.5 }],
+    // MINI-BOSS — single boss with hpMul 0.8 = 960 HP, plus a tank escort.
+    [{ type: "boss",  count: 1,  gap: 0, hpMul: 0.8 },
+     { type: "tank",  count: 1,  gap: 0, delay: 1.0 },
+     { type: "grunt", count: 8,  gap: 0.5, delay: 2.0 }],
+    [{ type: "fast",  count: 18, gap: 0.26 },
+     { type: "tank",  count: 2,  gap: 2.5, delay: 1.0 }],
+    [{ type: "grunt", count: 14, gap: 0.4, hpMul: 1.1 },
+     { type: "tank",  count: 3,  gap: 2.0, delay: 1.5 }],
+    [{ type: "fast",  count: 14, gap: 0.24 },
+     { type: "grunt", count: 12, gap: 0.4, delay: 1.5, hpMul: 1.2 },
+     { type: "tank",  count: 4,  gap: 1.8, delay: 1.0 }],
+    // Finale.
+    [{ type: "fast",  count: 25, gap: 0.22, hpMul: 1.3 },
+     { type: "grunt", count: 20, gap: 0.4, delay: 1.5, hpMul: 1.3 },
+     { type: "tank",  count: 7,  gap: 1.2, delay: 1.0, hpMul: 1.4 },
+     { type: "boss",  count: 1,  gap: 0, delay: 3, hpMul: 1.6 }],
+  ];
+}
+
+function makeLevel2Waves() {
+  // Difficulty curve climbs monotonically. Tanks introduced at W5 (after
+  // economy allows a Cannon) and increase through W10 finale.
+  return [
+    // 1: gentle scout intro
+    [{ type: "fast", count: 5, gap: 0.7, hpMul: 0.8 }],
+    // 2: scouts + grunts (mixed pressure)
+    [{ type: "fast", count: 6, gap: 0.4 },
+     { type: "grunt", count: 6, gap: 0.7, delay: 1.2 }],
+    // 3: pure grunt
+    [{ type: "grunt", count: 12, gap: 0.55 }],
+    // 4: heavier grunt mix (no tank yet — save for cannon)
+    [{ type: "grunt", count: 10, gap: 0.5 },
+     { type: "fast", count: 4, gap: 0.4, delay: 1.5 }],
+    // 5: FIRST TANK (cannon should be affordable now)
+    [{ type: "tank", count: 1, gap: 0 },
+     { type: "grunt", count: 8, gap: 0.45, delay: 1.5 }],
+    // 6: tank + heavier grunts
+    [{ type: "grunt", count: 14, gap: 0.45, hpMul: 1.1 },
+     { type: "tank", count: 1, gap: 0, delay: 1.5 }],
+    // 7: scout swarm + a couple of tanks
+    [{ type: "fast", count: 16, gap: 0.28 },
+     { type: "tank", count: 2, gap: 2.5, delay: 1.0 }],
+    // 8: tank-heavy with grunts
+    [{ type: "grunt", count: 14, gap: 0.4, hpMul: 1.2 },
+     { type: "tank", count: 3, gap: 2.0, delay: 1.5 }],
+    // 9: layered everything
+    [{ type: "fast", count: 12, gap: 0.25 },
+     { type: "grunt", count: 12, gap: 0.45, delay: 1.5, hpMul: 1.2 },
+     { type: "tank", count: 4, gap: 1.8, delay: 1.0 }],
+    // 10: finale + boss
+    [{ type: "fast", count: 25, gap: 0.22, hpMul: 1.2 },
+     { type: "grunt", count: 18, gap: 0.4, delay: 1.5, hpMul: 1.3 },
+     { type: "tank", count: 6, gap: 1.2, delay: 1.0, hpMul: 1.3 },
+     { type: "boss", count: 1, gap: 0, delay: 3, hpMul: 1.5 }],
+  ];
+}
+
+const LEVELS = [
+  {
+    name: "Level 1 — Welcome",
+    startGold: 25,
+    startLives: 20,
+    waveBonus: 6,
+    maxTier: 0,   // T1 only — upgrades unlock on Level 3+
+    pathCells: [
+      [0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2],
+      [5, 3], [5, 4], [5, 5], [5, 6], [5, 7],
+      [6, 7], [7, 7], [8, 7], [9, 7], [10, 7],
+      [10, 6], [10, 5], [10, 4], [10, 3],
+      [11, 3], [12, 3], [13, 3], [14, 3],
+      [14, 4], [14, 5], [14, 6], [14, 7], [14, 8], [14, 9], [14, 10], [14, 11], [14, 12],
+      [15, 12], [16, 12], [17, 12], [18, 12], [19, 12],
+    ],
+    waves: makeLevel1Waves(),
+  },
+  {
+    name: "Level 2 — Tight Turns",
+    startGold: 50,
+    startLives: 10,
+    waveBonus: 6,
+    maxTier: 0,   // T1 only — upgrades unlock on Level 3+
+    pathCells: [
+      [0, 1], [1, 1], [2, 1], [3, 1],
+      [3, 2], [3, 3],
+      [2, 3], [1, 3],
+      [1, 4], [1, 5],
+      [2, 5], [3, 5], [4, 5], [5, 5],
+      [5, 4], [5, 3],
+      [6, 3], [7, 3],
+      [7, 4], [7, 5], [7, 6],
+      [8, 6], [9, 6], [10, 6],
+      [10, 5], [10, 4],
+      [11, 4], [12, 4], [13, 4],
+      [13, 5], [13, 6], [13, 7],
+      [12, 7], [11, 7],
+      [11, 8], [11, 9],
+      [12, 9], [13, 9], [14, 9], [15, 9],
+      [15, 10], [15, 11],
+      [14, 11], [13, 11], [12, 11],
+      [12, 12], [12, 13],
+      [13, 13], [14, 13], [15, 13], [16, 13], [17, 13], [18, 13], [19, 13],
+    ],
+    waves: makeLevel2Waves(),
+  },
+  {
+    name: "Level 3 — Forbidden Ground",
+    startGold: 55,
+    startLives: 10,
+    waveBonus: 6,
+    maxTier: 0,
+    // Similar snake-style path but distinct from L2 — three U-turns down the board.
+    pathCells: [
+      [0, 6], [1, 6], [2, 6], [3, 6],
+      [3, 5], [3, 4],
+      [4, 4], [5, 4], [6, 4],
+      [6, 5], [6, 6], [6, 7], [6, 8],
+      [7, 8], [8, 8], [9, 8],
+      [9, 7], [9, 6], [9, 5],
+      [10, 5], [11, 5], [12, 5],
+      [12, 6], [12, 7], [12, 8],
+      [13, 8], [14, 8], [15, 8],
+      [15, 9], [15, 10], [15, 11],
+      [14, 11], [13, 11],
+      [13, 12], [13, 13],
+      [14, 13], [15, 13], [16, 13], [17, 13], [18, 13], [19, 13],
+    ],
+    // Blocked cells at the obvious "super-spots" — the cells that see multiple
+    // path segments. Players must use second-best placements.
+    blockedCells: [
+      [5, 5],   // dead-center between (4,4)/(5,4)/(6,4) and (6,5)/(6,6)
+      [5, 6],   // covers (6,5)/(6,6)/(6,7) — would be a killer Rapid corner
+      [8, 7],   // covers the bottom U-turn (7,8)/(8,8)/(9,8)/(9,7)
+      [11, 6],  // central cannon spot covering tank lane (10,5)/(12,5)/(12,6)
+      [14, 12], // late-path corner near (13,11)/(14,11)/(13,12)/(13,13)/(14,13)
+    ],
+    waves: makeLevel3Waves(),
+  },
+  {
+    name: "Level 4 — Upgrade Yard",
+    startGold: 60,
+    startLives: 10,
+    waveBonus: 6,
+    maxTier: 1,   // T2 upgrades unlocked here. T3 still gated.
+    pathCells: [
+      [0, 3], [1, 3], [2, 3],
+      [2, 4], [2, 5],
+      [3, 5], [4, 5], [5, 5],
+      [5, 4], [5, 3],
+      [6, 3], [7, 3], [8, 3],
+      [8, 4], [8, 5], [8, 6], [8, 7],
+      [7, 7], [6, 7],
+      [6, 8], [6, 9],
+      [7, 9], [8, 9], [9, 9], [10, 9],
+      [10, 8], [10, 7], [10, 6],
+      [11, 6], [12, 6],
+      [12, 7], [12, 8], [12, 9], [12, 10],
+      [13, 10], [14, 10], [15, 10],
+      [15, 11], [15, 12],
+      [16, 12], [17, 12], [18, 12], [19, 12],
+    ],
+    // 8 blocks — more aggressive than L3. Cover the obvious super-spots so
+    // players must use second-best placements or upgrade existing towers.
+    blockedCells: [
+      [4, 4],  // first U-turn center
+      [6, 5],  // between (5,5) and (8,5)
+      [7, 4],  // pocket above
+      [9, 7],  // second U-turn center
+      [7, 8],  // outside of bottom turn
+      [11, 7], // mid corridor
+      [11, 9], // mid corridor
+      [14, 11],// late corner
+    ],
+    waves: makeLevel4Waves(),
+  },
+];
+
+// ---------- State ----------
+const state = {
+  level: null,
+  levelIdx: 0,
+  path: [],
+  pathSet: new Set(),
+  pathPx: [],
+  blocked: [],
+  blockedSet: new Set(),
+  gold: 0,
+  lives: 0,
+  waveIdx: 0,
+  inWave: false,
+  spawnPhases: [],
+  activePhase: null,
+  phaseSpawnsRemaining: 0,
+  phaseTimer: 0,
+  enemies: [],
+  towers: [],
+  projectiles: [],
+  floats: [],
+  selectedType: "basic",     // for build mode
+  selectedTower: null,        // for upgrade mode
+  hoverCell: null,
+  speed: 1,
+  paused: false,
+  gameOver: false,
+  won: false,
+  gameTime: 0,
+  analytics: {
+    totalKills: 0,
+    totalLeaks: 0,
+    totalInvested: 0,
+    totalRefunded: 0,
+    earlyStarts: 0,
+    upgrades: 0,
+    sells: 0,
+    damageByPair: {},
+    waves: [],
+    seed: 0,
+  },
+};
+
+// ---------- DOM ----------
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const elGold = document.getElementById("gold");
+const elLives = document.getElementById("lives");
+const elWave = document.getElementById("wave");
+const elMsg = document.getElementById("msg");
+const elStart = document.getElementById("startBtn");
+const elSpeed = document.getElementById("speedBtn");
+const elPause = document.getElementById("pauseBtn");
+const elPick = document.getElementById("towerPick");
+const elBuildPanel = document.getElementById("buildPanel");
+const elTowerPanel = document.getElementById("towerPanel");
+const elTpName = document.getElementById("tpName");
+const elTpPips = document.getElementById("tpPips");
+const elTpStats = document.getElementById("tpStats");
+const elTpPriority = document.getElementById("tpPriority");
+const elTpUpgrade = document.getElementById("tpUpgrade");
+const elTpSell = document.getElementById("tpSell");
+const elTpClose = document.getElementById("tpClose");
+const elLevelPick = document.getElementById("levelPick");
+const elLevelName = document.getElementById("levelName");
+const elWavePreview = document.getElementById("wavePreview");
+const elOverlay = document.getElementById("overlay");
+const elOvTitle = document.getElementById("ovTitle");
+const elOvStars = document.getElementById("ovStars");
+const elOvText = document.getElementById("ovText");
+const elOvReplay = document.getElementById("ovReplay");
+const elOvNext = document.getElementById("ovNext");
+const elPauseBanner = document.getElementById("pauseBanner");
+
+for (let i = 0; i < LEVELS.length; i++) {
+  const b = document.createElement("button");
+  b.textContent = `Level ${i + 1}`;
+  b.dataset.idx = i;
+  b.addEventListener("click", () => { if (canSwitchLevel()) loadLevel(i); });
+  elLevelPick.appendChild(b);
+}
+
+elStart.addEventListener("click", startNextWave);
+elSpeed.addEventListener("click", () => {
+  state.speed = state.speed === 1 ? 2 : state.speed === 2 ? 4 : 1;
+  elSpeed.textContent = `Speed: ${state.speed}x`;
+});
+elPause.addEventListener("click", togglePause);
+elOvReplay.addEventListener("click", () => { elOverlay.classList.remove("show"); loadLevel(state.levelIdx); });
+elOvNext.addEventListener("click",   () => { elOverlay.classList.remove("show"); loadLevel(state.levelIdx + 1); });
+document.getElementById("ovCopy").addEventListener("click", async () => {
+  const ta = document.getElementById("ovReport");
+  try {
+    await navigator.clipboard.writeText(ta.value);
+    document.getElementById("ovCopy").textContent = "Copied!";
+    setTimeout(() => { document.getElementById("ovCopy").textContent = "Copy Report"; }, 1200);
+  } catch (e) {
+    ta.select(); document.execCommand("copy");
+  }
+});
+
+elTpClose.addEventListener("click", deselectTower);
+elTpUpgrade.addEventListener("click", () => { if (state.selectedTower) upgradeTower(state.selectedTower); });
+elTpSell.addEventListener("click",    () => { if (state.selectedTower) sellTower(state.selectedTower); });
+elTpPriority.addEventListener("change", () => {
+  if (state.selectedTower) state.selectedTower.priority = elTpPriority.value;
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === " ") { e.preventDefault(); togglePause(); }
+  else if (e.key === "Escape") deselectTower();
+});
+
+canvas.addEventListener("mousemove", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - rect.left) * canvas.width / rect.width / CELL);
+  const y = Math.floor((e.clientY - rect.top) * canvas.height / rect.height / CELL);
+  if (x >= 0 && x < COLS && y >= 0 && y < ROWS) state.hoverCell = [x, y];
+  else state.hoverCell = null;
+});
+canvas.addEventListener("mouseleave", () => { state.hoverCell = null; });
+canvas.addEventListener("click", () => {
+  if (!state.hoverCell || state.gameOver) return;
+  const [cx, cy] = state.hoverCell;
+  const t = state.towers.find(t => t.cx === cx && t.cy === cy);
+  if (t) {
+    selectTower(t);
+  } else if (state.selectedTower) {
+    deselectTower();
+  } else {
+    tryPlaceTower(cx, cy);
+  }
+});
+
+function canSwitchLevel() {
+  return !state.inWave && state.towers.length === 0 && state.waveIdx === 0;
+}
+
+function rebuildTowerPicker() {
+  elPick.innerHTML = "";
+  for (const key of Object.keys(TOWER_TIERS)) {
+    const def = tierDef(key, 0);
+    const card = document.createElement("div");
+    card.className = "tower-card" + (key === state.selectedType ? " selected" : "");
+    card.dataset.type = key;
+    card.innerHTML = `
+      <span class="cost">$${def.cost}</span>
+      <div class="name">${def.name}</div>
+      <div class="desc">${def.desc}</div>
+      <div class="stats">rng ${def.range}  dmg ${def.damage}  rate ${def.fireRate.toFixed(2)}/s${def.splash ? "  splash" : ""}</div>
+      <div class="stats">${matchupSummary(key)}</div>
+    `;
+    card.addEventListener("click", () => {
+      state.selectedType = key;
+      for (const c of elPick.children) c.classList.toggle("selected", c.dataset.type === key);
+      deselectTower();
+    });
+    elPick.appendChild(card);
+  }
+}
+
+function rebuildLevelPick() {
+  for (const b of elLevelPick.children) {
+    b.classList.toggle("active", Number(b.dataset.idx) === state.levelIdx);
+    b.disabled = !canSwitchLevel() && Number(b.dataset.idx) !== state.levelIdx;
+  }
+}
+
+function refreshWavePreview() {
+  if (!state.level) { elWavePreview.innerHTML = ""; return; }
+  // Show the next wave (the one Start Wave will trigger). During a wave, show the wave AFTER.
+  const nextIdx = state.waveIdx + (state.inWave ? 1 : 0);
+  if (nextIdx >= state.level.waves.length) {
+    elWavePreview.innerHTML = `<span class="label">Next:</span> <span class="none">no more waves</span>`;
+    return;
+  }
+  const wave = state.level.waves[nextIdx];
+  const counts = {};
+  for (const phase of wave) counts[phase.type] = (counts[phase.type] || 0) + phase.count;
+  const parts = [];
+  for (const k of ["fast", "grunt", "armored", "tank", "boss"]) {
+    if (!counts[k]) continue;
+    const name = ENEMY_TYPES[k].name + (counts[k] > 1 ? "s" : "");
+    parts.push(`<span class="enemy ${k}">${counts[k]} ${name}</span>`);
+  }
+  elWavePreview.innerHTML = `<span class="label">Next: Wave ${nextIdx + 1}</span><br>${parts.join(" ")}`;
+}
+
+function loadLevel(idx) {
+  const lvl = LEVELS[idx];
+  if (!lvl) return;
+  state.level = lvl;
+  state.levelIdx = idx;
+  state.path = lvl.pathCells;
+  state.pathSet = new Set(lvl.pathCells.map(([x, y]) => `${x},${y}`));
+  state.pathPx = lvl.pathCells.map(([x, y]) => [x * CELL + CELL / 2, y * CELL + CELL / 2]);
+  state.blocked = lvl.blockedCells || [];
+  state.blockedSet = new Set(state.blocked.map(([x, y]) => `${x},${y}`));
+  state.gold = lvl.startGold;
+  state.lives = lvl.startLives;
+  state.waveIdx = 0;
+  state.inWave = false;
+  state.spawnPhases = [];
+  state.activePhase = null;
+  state.phaseSpawnsRemaining = 0;
+  state.phaseTimer = 0;
+  state.enemies = [];
+  state.towers = [];
+  state.projectiles = [];
+  state.floats = [];
+  state.selectedType = "basic";
+  state.selectedTower = null;
+  state.gameOver = false;
+  state.won = false;
+  state.paused = false;
+  state.gameTime = 0;
+  state.analytics = {
+    totalKills: 0,
+    totalLeaks: 0,
+    totalInvested: 0,
+    totalRefunded: 0,
+    earlyStarts: 0,
+    upgrades: 0,
+    sells: 0,
+    damageByPair: {},
+    waves: [],
+    seed: Date.now(),
+  };
+  elPauseBanner.classList.remove("show");
+  elPause.textContent = "Pause";
+  elLevelName.textContent = lvl.name;
+  rebuildTowerPicker();
+  rebuildLevelPick();
+  hideTowerPanel();
+  refreshWavePreview();
+  updateUI();
+  flash("Place towers, then start the first wave.");
+}
+
+// ---------- Tower placement / management ----------
+function tryPlaceTower(cx, cy) {
+  const key = `${cx},${cy}`;
+  if (state.pathSet.has(key)) { flash("Can't build on the path."); return; }
+  if (state.blockedSet.has(key)) { flash("Blocked terrain."); return; }
+  if (state.towers.some(t => t.cx === cx && t.cy === cy)) { flash("A tower is already there."); return; }
+  const def = tierDef(state.selectedType, 0);
+  if (state.gold < def.cost) { flash("Not enough gold."); return; }
+  state.gold -= def.cost;
+  state.analytics.totalInvested += def.cost;
+  state.towers.push({
+    cx, cy,
+    px: cx * CELL + CELL / 2,
+    py: cy * CELL + CELL / 2,
+    type: state.selectedType,
+    tier: 0,
+    invested: def.cost,
+    priority: "first",
+    cooldown: 0,
+    angle: 0,
+  });
+  rebuildLevelPick();
+  flash(`Placed ${def.name}.`);
+}
+
+function selectTower(t) {
+  state.selectedTower = t;
+  showTowerPanel(t);
+}
+
+function deselectTower() {
+  state.selectedTower = null;
+  hideTowerPanel();
+}
+
+function showTowerPanel(t) {
+  elBuildPanel.style.display = "none";
+  elTowerPanel.classList.add("show");
+  refreshTowerPanel();
+}
+
+function hideTowerPanel() {
+  elTowerPanel.classList.remove("show");
+  elBuildPanel.style.display = "";
+}
+
+function refreshTowerPanel() {
+  const t = state.selectedTower;
+  if (!t) return;
+  const cur = towerDef(t);
+  const next = TOWER_TIERS[t.type][t.tier + 1];
+  elTpName.textContent = cur.name;
+  // Pips
+  elTpPips.innerHTML = "";
+  for (let i = 0; i < 3; i++) {
+    const pip = document.createElement("span");
+    pip.className = "pip" + (i <= t.tier ? " on" : "");
+    elTpPips.appendChild(pip);
+  }
+  // Stats with deltas
+  const lines = [
+    statLine("Range",  cur.range,    next ? next.range : null),
+    statLine("Damage", cur.damage,   next ? next.damage : null),
+    statLine("Rate",   cur.fireRate, next ? next.fireRate : null, 2, "/s"),
+  ];
+  if (cur.splash) lines.push(statLine("Splash", cur.splash, next ? next.splash : null));
+  lines.push(`<div class="stat-line"><span></span><span style="color: var(--muted); font-size: 11px;">${matchupSummary(t.type)}</span></div>`);
+  elTpStats.innerHTML = lines.join("");
+  // Upgrade button — respect level's maxTier lock.
+  const maxTier = (state.level && state.level.maxTier !== undefined) ? state.level.maxTier : 2;
+  const canUpgrade = next && t.tier < maxTier;
+  if (canUpgrade) {
+    elTpUpgrade.textContent = `Upgrade → ${next.name}  $${next.cost}`;
+    elTpUpgrade.disabled = state.gold < next.cost;
+  } else if (next && t.tier >= maxTier) {
+    elTpUpgrade.textContent = "Upgrades locked on this level";
+    elTpUpgrade.disabled = true;
+  } else {
+    elTpUpgrade.textContent = "Max tier";
+    elTpUpgrade.disabled = true;
+  }
+  elTpUpgrade.style.display = "";
+  // Sell
+  const refund = Math.floor(t.invested * SELL_REFUND);
+  elTpSell.textContent = `Sell  +$${refund}`;
+  // Priority
+  elTpPriority.value = t.priority;
+}
+
+function statLine(label, cur, next, decimals, suffix) {
+  const c = (decimals != null) ? Number(cur).toFixed(decimals) : cur;
+  const s = suffix || "";
+  if (next == null || next === cur) {
+    return `<div class="stat-line"><span>${label}</span><span>${c}${s}</span></div>`;
+  }
+  const n = (decimals != null) ? Number(next).toFixed(decimals) : next;
+  return `<div class="stat-line"><span>${label}</span><span>${c}${s} <span class="delta">→ ${n}${s}</span></span></div>`;
+}
+
+function upgradeTower(t) {
+  const next = TOWER_TIERS[t.type][t.tier + 1];
+  if (!next) return;
+  if (state.gold < next.cost) { flash("Not enough gold."); return; }
+  state.gold -= next.cost;
+  state.analytics.totalInvested += next.cost;
+  state.analytics.upgrades++;
+  t.invested += next.cost;
+  t.tier++;
+  flash(`Upgraded to ${next.name}.`);
+  refreshTowerPanel();
+  updateUI();
+}
+
+function sellTower(t) {
+  const refund = Math.floor(t.invested * SELL_REFUND);
+  state.gold += refund;
+  state.analytics.totalRefunded += refund;
+  state.analytics.sells++;
+  state.towers = state.towers.filter(x => x !== t);
+  deselectTower();
+  rebuildLevelPick();
+  flash(`Sold for $${refund}.`);
+  updateUI();
+}
+
+let flashTimer = 0;
+function flash(text) { elMsg.textContent = text; flashTimer = 2.0; }
+
+function togglePause() {
+  if (state.gameOver) return;
+  state.paused = !state.paused;
+  elPause.textContent = state.paused ? "Resume" : "Pause";
+  elPauseBanner.classList.toggle("show", state.paused);
+}
+
+// ---------- Waves ----------
+function isSpawnDone() {
+  return !state.activePhase && state.spawnPhases.length === 0;
+}
+
+function startNextWave() {
+  if (state.gameOver) return;
+  if (state.waveIdx >= state.level.waves.length) return;
+
+  // Early-start: only allowed when this wave has finished spawning (stragglers only).
+  if (state.inWave) {
+    if (!isSpawnDone()) return;
+    state.gold += EARLY_START_BONUS;
+    state.analytics.earlyStarts++;
+    // Stragglers keep moving — the new wave just overlaps the old one.
+    closeCurrentWaveLog();
+    flash(`Early start! +$${EARLY_START_BONUS}. Next wave overlaps.`);
+  }
+
+  state.waveIdx++;
+  const wave = state.level.waves[state.waveIdx - 1];
+  state.spawnPhases = wave.map(p => Object.assign({}, p));
+  state.activePhase = null;
+  state.phaseSpawnsRemaining = 0;
+  state.phaseTimer = 0;
+  state.inWave = true;
+  state.analytics.waves.push({
+    idx: state.waveIdx,
+    startTime: state.gameTime,
+    startGold: state.gold,
+    startLives: state.lives,
+    kills: 0,
+    leaks: 0,
+    leakedTypes: {},
+  });
+  rebuildLevelPick();
+  refreshWavePreview();
+  updateUI();
+}
+
+function closeCurrentWaveLog() {
+  const w = state.analytics.waves[state.analytics.waves.length - 1];
+  if (!w || w.endTime != null) return;
+  w.endTime = state.gameTime;
+  w.endGold = state.gold;
+  w.endLives = state.lives;
+}
+
+function recordEnemyEnd(e, isLeak) {
+  const totalSeg = Math.max(1, state.pathPx.length - 1);
+  const progress = isLeak ? 1.0 : Math.min(1.0, (e.idx + e.t) / totalSeg);
+  const w = state.analytics.waves[state.analytics.waves.length - 1];
+  if (!w || w.endTime != null) return;
+  w.maxReached = Math.max(w.maxReached || 0, progress);
+  if (!isLeak) {
+    if (!w.killProgresses) w.killProgresses = [];
+    w.killProgresses.push(progress);
+  }
+}
+
+function updateUI() {
+  elGold.textContent = state.gold;
+  elLives.textContent = state.lives;
+  const maxLives = state.level ? state.level.startLives : 1;
+  const frac = state.lives / maxLives;
+  elLives.className = "val " + (frac > 0.5 ? "good" : frac > 0.25 ? "gold" : "bad");
+  elWave.textContent = `${state.waveIdx} / ${(state.level ? state.level.waves.length : 0)}`;
+
+  // Start button text/state
+  const noMoreWaves = state.level && state.waveIdx >= state.level.waves.length;
+  if (state.gameOver || noMoreWaves) {
+    elStart.disabled = true;
+    elStart.textContent = noMoreWaves && !state.gameOver ? "All waves cleared" : "Start Wave";
+  } else if (state.inWave) {
+    if (isSpawnDone() && state.enemies.length > 0) {
+      elStart.disabled = false;
+      elStart.textContent = `Skip → Wave ${state.waveIdx + 1}  +$${EARLY_START_BONUS}`;
+    } else {
+      elStart.disabled = true;
+      elStart.textContent = "Wave in progress...";
+    }
+  } else {
+    elStart.disabled = false;
+    elStart.textContent = state.waveIdx === 0 ? "Start Wave 1" : `Start Wave ${state.waveIdx + 1}`;
+  }
+
+  if (state.selectedTower) refreshTowerPanel();
+}
+
+// ---------- Spawning ----------
+function spawnEnemy(phase) {
+  const def = ENEMY_TYPES[phase.type];
+  const hp = def.hp * (phase.hpMul ?? 1);
+  const speed = def.speed * (phase.speedMul ?? 1);
+  const reward = Math.max(1, Math.round(def.reward * (phase.rewardMul ?? 1)));
+  state.enemies.push({
+    type: phase.type,
+    def: def,
+    idx: 0,
+    t: 0,
+    x: state.pathPx[0][0],
+    y: state.pathPx[0][1],
+    hp: hp, maxHp: hp,
+    speed: speed,
+    damage: def.damage,
+    reward: reward,
+    dead: false,
+    reached: false,
+  });
+}
+
+// ---------- Targeting ----------
+function pickTarget(tower) {
+  const def = towerDef(tower);
+  let best = null, bestScore = -Infinity;
+  for (const e of state.enemies) {
+    if (e.dead || e.reached) continue;
+    const d = Math.hypot(e.x - tower.px, e.y - tower.py);
+    if (d > def.range) continue;
+    let score;
+    switch (tower.priority) {
+      case "last":   score = -(e.idx + e.t); break;
+      case "strong": score = e.hp; break;
+      case "close":  score = -d; break;
+      case "first":
+      default:       score = e.idx + e.t;
+    }
+    if (score > bestScore) { bestScore = score; best = e; }
+  }
+  return best;
+}
+
+// ---------- Main loop ----------
+let lastT = performance.now();
+function loop(now) {
+  let dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  if (!state.gameOver && !state.paused) update(dt * state.speed);
+  render();
+  requestAnimationFrame(loop);
+}
+
+function update(dt) {
+  state.gameTime += dt;
+  // Spawn phases.
+  if (state.inWave) {
+    if (!state.activePhase && state.spawnPhases.length > 0) {
+      state.activePhase = state.spawnPhases.shift();
+      state.phaseSpawnsRemaining = state.activePhase.count;
+      state.phaseTimer = state.activePhase.delay || 0;
+    }
+    if (state.activePhase) {
+      state.phaseTimer -= dt;
+      while (state.phaseTimer <= 0 && state.phaseSpawnsRemaining > 0) {
+        spawnEnemy(state.activePhase);
+        state.phaseSpawnsRemaining--;
+        state.phaseTimer += state.activePhase.gap;
+        if (state.phaseSpawnsRemaining === 0) break;
+      }
+      if (state.phaseSpawnsRemaining === 0) state.activePhase = null;
+    }
+  }
+
+  // Move enemies.
+  for (const e of state.enemies) {
+    if (e.dead || e.reached) continue;
+    const from = state.pathPx[e.idx];
+    const to = state.pathPx[e.idx + 1];
+    if (!to) { e.reached = true; continue; }
+    const segLen = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    e.t += (e.speed * dt) / segLen;
+    while (e.t >= 1 && e.idx < state.pathPx.length - 1) {
+      e.idx++;
+      e.t -= 1;
+      if (e.idx >= state.pathPx.length - 1) { e.reached = true; break; }
+    }
+    if (e.reached) continue;
+    const a = state.pathPx[e.idx];
+    const b = state.pathPx[e.idx + 1];
+    e.x = a[0] + (b[0] - a[0]) * e.t;
+    e.y = a[1] + (b[1] - a[1]) * e.t;
+  }
+
+  // Towers fire.
+  for (const t of state.towers) {
+    const def = towerDef(t);
+    t.cooldown -= dt;
+    const target = pickTarget(t);
+    if (target) {
+      t.angle = Math.atan2(target.y - t.py, target.x - t.px);
+      if (t.cooldown <= 0) {
+        t.cooldown = 1 / def.fireRate;
+        const acc = rollAccuracy();
+        state.projectiles.push({
+          x: t.px, y: t.py,
+          tx: target.x, ty: target.y,
+          target: target,
+          speed: def.projSpeed,
+          damage: def.damage * acc.mult,
+          splash: def.splash || 0,
+          color: def.projectile,
+          acc: acc.kind,
+          tint: acc.tint,
+          towerType: t.type,
+        });
+      }
+    }
+  }
+
+  // Projectiles.
+  for (const p of state.projectiles) {
+    if (p.target && !p.target.dead && !p.target.reached) {
+      p.tx = p.target.x; p.ty = p.target.y;
+    }
+    const dx = p.tx - p.x, dy = p.ty - p.y;
+    const d = Math.hypot(dx, dy);
+    const step = p.speed * dt;
+    if (d <= step) {
+      if (p.splash > 0) {
+        for (const e of state.enemies) {
+          if (e.dead || e.reached) continue;
+          if (Math.hypot(e.x - p.tx, e.y - p.ty) <= p.splash) damageEnemy(e, p.damage, p.acc, p.towerType);
+        }
+      } else if (p.target && !p.target.dead && !p.target.reached) {
+        damageEnemy(p.target, p.damage, p.acc, p.towerType);
+      }
+      p.spent = true;
+    } else {
+      p.x += dx / d * step;
+      p.y += dy / d * step;
+    }
+  }
+  state.projectiles = state.projectiles.filter(p => !p.spent);
+
+  // Floats.
+  for (const f of state.floats) { f.y += f.vy * dt; f.life -= dt; }
+  state.floats = state.floats.filter(f => f.life > 0);
+
+  // Enemies that reached the end.
+  for (const e of state.enemies) {
+    if (e.reached && !e.counted) {
+      e.counted = true;
+      state.lives -= e.damage;
+      state.analytics.totalLeaks++;
+      const w = state.analytics.waves[state.analytics.waves.length - 1];
+      if (w && w.endTime == null) {
+        w.leaks++;
+        w.leakedTypes[e.type] = (w.leakedTypes[e.type] || 0) + 1;
+      }
+      recordEnemyEnd(e, true);
+      if (state.lives <= 0) {
+        state.lives = 0;
+        endGame(false);
+      }
+    }
+  }
+  state.enemies = state.enemies.filter(e => !e.dead && !e.reached);
+
+  // End-of-wave logic.
+  if (state.inWave && isSpawnDone() && state.enemies.length === 0) {
+    state.inWave = false;
+    state.gold += state.level.waveBonus;
+    closeCurrentWaveLog();
+    refreshWavePreview();
+    flash(`Wave ${state.waveIdx} cleared! +${state.level.waveBonus} gold.`);
+    if (state.waveIdx >= state.level.waves.length) endGame(true);
+  }
+
+  flashTimer -= dt;
+  if (flashTimer <= 0) {
+    elMsg.textContent = state.inWave ? "Defend!" : "Place / upgrade towers, then start the next wave.";
+  }
+  updateUI();
+}
+
+function damageEnemy(e, dmg, acc, towerType) {
+  const mult = towerType ? matchupMult(towerType, e.type) : 1.0;
+  const final = dmg * mult;
+  const rounded = Math.round(final);
+  e.hp -= final;
+  // Track damage by matchup for analytics.
+  if (towerType) {
+    const pair = `${towerType}-${e.type}`;
+    state.analytics.damageByPair[pair] = (state.analytics.damageByPair[pair] || 0) + final;
+  }
+  // Float color also reflects effective hit: green-ish if super-effective, dim if resisted.
+  let floatColor;
+  if (acc === "bad") floatColor = "#9aa0aa";
+  else if (acc === "good") floatColor = "#ffffff";
+  else if (mult >= 1.4) floatColor = "#7bd88f";
+  else if (mult <= 0.7) floatColor = "#c97a6a";
+  else floatColor = "#ffd87b";
+  state.floats.push({
+    x: e.x + (Math.random() - 0.5) * 8,
+    y: e.y - e.def.size,
+    text: rounded.toString() + (mult >= 1.4 ? "!" : mult <= 0.7 ? "·" : ""),
+    color: floatColor,
+    weight: (acc === "good" || mult >= 1.4) ? "bold" : "normal",
+    life: 0.7,
+    vy: -28,
+  });
+  if (e.hp <= 0 && !e.dead) {
+    e.dead = true;
+    state.gold += e.reward;
+    state.analytics.totalKills++;
+    const w = state.analytics.waves[state.analytics.waves.length - 1];
+    if (w && w.endTime == null) w.kills++;
+    recordEnemyEnd(e, false);
+  }
+}
+
+function calcStars() {
+  if (state.lives <= 0) return 0;
+  const frac = state.lives / state.level.startLives;
+  if (frac >= 1.0) return 3;
+  if (frac >= 0.5) return 2;
+  return 1;
+}
+
+function endGame(won) {
+  state.gameOver = true;
+  state.won = won;
+  closeCurrentWaveLog();
+  const stars = calcStars();
+  elOvTitle.textContent = won ? "Victory!" : "Game Over";
+  elOvStars.textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
+  if (won) {
+    const hasNext = state.levelIdx + 1 < LEVELS.length;
+    const livesNote = `${state.lives}/${state.level.startLives} lives`;
+    elOvText.textContent = `${state.level.name} cleared with ${livesNote}.`;
+    elOvNext.style.display = hasNext ? "" : "none";
+  } else {
+    elOvText.textContent = `Held off ${state.waveIdx - (state.inWave ? 1 : 0)} wave${state.waveIdx === 1 ? "" : "s"} on ${state.level.name}.`;
+    elOvNext.style.display = "none";
+  }
+  const elOvReport = document.getElementById("ovReport");
+  if (elOvReport) elOvReport.value = formatReport(won, stars);
+  elOverlay.classList.add("show");
+}
+
+function formatReport(won, stars) {
+  const lv = state.level;
+  const a = state.analytics;
+  const result = won ? `VICTORY ${"★".repeat(stars)}${"☆".repeat(3 - stars)}`
+                     : `DEFEAT ${"★".repeat(stars)}${"☆".repeat(3 - stars)}`;
+
+  // Tower roster (current standing).
+  const roster = { basic: [0,0,0], rapid: [0,0,0], cannon: [0,0,0] };
+  let standingValue = 0;
+  for (const t of state.towers) {
+    roster[t.type][t.tier]++;
+    standingValue += t.invested;
+  }
+  const labels = { basic: "Arrows", rapid: "Rapids", cannon: "Cannons" };
+  const rosterLines = [];
+  for (const k of ["basic", "rapid", "cannon"]) {
+    const r = roster[k];
+    if (r[0] + r[1] + r[2] === 0) continue;
+    rosterLines.push(`  ${labels[k].padEnd(8)} T1×${r[0]}  T2×${r[1]}  T3×${r[2]}`);
+  }
+  if (rosterLines.length === 0) rosterLines.push("  (none placed)");
+
+  // Total income = final gold + invested - refunded - startGold
+  const totalIncome = state.gold + a.totalInvested - a.totalRefunded - lv.startGold;
+  const surplusRatio = totalIncome > 0 ? Math.round(100 * state.gold / totalIncome) : 0;
+
+  // Wave table
+  const waveRows = [];
+  for (const w of a.waves) {
+    const dur = w.endTime != null ? (w.endTime - w.startTime).toFixed(1) : "—";
+    const endG = w.endGold != null ? w.endGold : state.gold;
+    const earned = endG - w.startGold;
+    const endL = w.endLives != null ? w.endLives : state.lives;
+    const sign = earned >= 0 ? "+" : "";
+    const leakNote = w.leaks > 0
+      ? ` (leak: ${Object.entries(w.leakedTypes).map(([k,v]) => `${v}${k[0]}`).join(",")})`
+      : "";
+    const maxR = w.maxReached != null ? Math.round(w.maxReached * 100) + "%" : "—";
+    const kp = w.killProgresses;
+    const avgK = (kp && kp.length)
+      ? Math.round(100 * kp.reduce((a,b) => a+b, 0) / kp.length) + "%"
+      : "—";
+    // Difficulty rating heuristic: leaks dominate, then reach %.
+    let tag;
+    if (w.leaks > 0)                       tag = "BRUTAL";
+    else if ((w.maxReached || 0) > 0.85)   tag = "BRUTAL";
+    else if ((w.maxReached || 0) > 0.60)   tag = "HARD";
+    else if ((w.maxReached || 0) > 0.30)   tag = "MED";
+    else if (w.maxReached != null)         tag = "EASY";
+    else                                    tag = "—";
+    waveRows.push(
+      `  W${String(w.idx).padStart(2)}  ${dur.padStart(5)}s  ${sign}$${earned}`.padEnd(28)
+      + ` ${w.startLives}→${endL}  k${w.kills}/l${w.leaks}  ${maxR}/${avgK}  [${tag}]${leakNote}`
+    );
+  }
+  if (waveRows.length === 0) waveRows.push("  (no waves played)");
+
+  // Tower placements (current standing)
+  const placementLines = [];
+  const towersByType = { basic: [], rapid: [], cannon: [] };
+  for (const t of state.towers) {
+    const suffix = t.tier > 0 ? `·T${t.tier + 1}` : "";
+    towersByType[t.type].push(`(${t.cx},${t.cy})${suffix}`);
+  }
+  for (const k of ["basic", "rapid", "cannon"]) {
+    if (towersByType[k].length === 0) continue;
+    const name = k === "basic" ? "Arrow" : k === "rapid" ? "Rapid" : "Cannon";
+    placementLines.push(`  ${name.padEnd(7)} ${towersByType[k].join("  ")}`);
+  }
+  if (placementLines.length === 0) placementLines.push("  (no towers placed)");
+
+  // Damage matrix: rows = towers, cols = enemy types.
+  const towerKeys = ["basic", "rapid", "cannon"];
+  const enemyKeys = ["grunt", "fast", "armored", "tank", "boss"];
+  const dmRows = [];
+  const headerCols = enemyKeys.map(k => ENEMY_TYPES[k].name.padStart(8)).join(" ");
+  dmRows.push("           " + headerCols);
+  for (const tk of towerKeys) {
+    const row = [];
+    for (const ek of enemyKeys) {
+      const v = a.damageByPair[`${tk}-${ek}`] || 0;
+      row.push(Math.round(v).toString().padStart(8));
+    }
+    const tn = (tk === "basic" ? "Arrow" : tk === "rapid" ? "Rapid" : "Cannon").padEnd(10);
+    dmRows.push(tn + " " + row.join(" "));
+  }
+
+  return [
+    `=== ${lv.name.toUpperCase()} REPORT ===`,
+    `Result: ${result}`,
+    `Lives: ${state.lives}/${lv.startLives}   Gold final: $${state.gold}   Time: ${state.gameTime.toFixed(1)}s`,
+    `Income: $${totalIncome}   Tower spend: $${a.totalInvested}   Refunds: $${a.totalRefunded}`,
+    `Surplus ratio: ${surplusRatio}% of income left over`,
+    ``,
+    `Roster at end (value $${standingValue}):`,
+    ...rosterLines,
+    `  Upgrades performed: ${a.upgrades}  ·  Sells: ${a.sells}`,
+    ``,
+    `Path: ${state.path.length} cells`,
+    `Tower placements (col,row):`,
+    ...placementLines,
+    ``,
+    `Wave detail  [dur · earned · lives · kills/leaks · maxReach / avgKillPoint]:`,
+    ...waveRows,
+    ``,
+    `Damage dealt by matchup:`,
+    ...dmRows,
+    ``,
+    `Totals: ${a.totalKills} killed, ${a.totalLeaks} leaked, ${a.earlyStarts} early-starts used`,
+  ].join("\n");
+}
+
+// ---------- Render ----------
+function render() {
+  ctx.fillStyle = "#0f1115";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = "#20242c";
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= COLS; x++) {
+    ctx.beginPath(); ctx.moveTo(x * CELL + 0.5, 0); ctx.lineTo(x * CELL + 0.5, H); ctx.stroke();
+  }
+  for (let y = 0; y <= ROWS; y++) {
+    ctx.beginPath(); ctx.moveTo(0, y * CELL + 0.5); ctx.lineTo(W, y * CELL + 0.5); ctx.stroke();
+  }
+
+  // Path tiles.
+  ctx.fillStyle = "#2a2f38";
+  for (const [x, y] of state.path) ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+
+  // Blocked terrain — dark fill + crossed-stone glyph.
+  for (const [x, y] of state.blocked) {
+    ctx.fillStyle = "#1a1d24";
+    ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+    ctx.fillStyle = "#3b3220";
+    ctx.beginPath();
+    ctx.arc(x * CELL + 10, y * CELL + 13, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x * CELL + 22, y * CELL + 11, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x * CELL + 16, y * CELL + 23, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#0a0c10";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x * CELL + 10, y * CELL + 13, 6, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x * CELL + 22, y * CELL + 11, 5, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x * CELL + 16, y * CELL + 23, 7, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // Path centerline.
+  ctx.strokeStyle = "#3a414d";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(state.pathPx[0][0], state.pathPx[0][1]);
+  for (let i = 1; i < state.pathPx.length; i++) ctx.lineTo(state.pathPx[i][0], state.pathPx[i][1]);
+  ctx.stroke();
+
+  drawMarker(state.pathPx[0][0], state.pathPx[0][1], "#7bd88f", "S");
+  const last = state.pathPx[state.pathPx.length - 1];
+  drawMarker(last[0], last[1], "#ff5d6c", "E");
+
+  // Hover preview.
+  if (state.hoverCell && !state.gameOver) {
+    const [cx, cy] = state.hoverCell;
+    const occupied = state.towers.some(t => t.cx === cx && t.cy === cy);
+    const blocked = state.pathSet.has(`${cx},${cy}`) || state.blockedSet.has(`${cx},${cy}`) || occupied;
+    // If hovering a tower, show its range; otherwise show placement preview.
+    if (occupied && !state.selectedTower) {
+      const t = state.towers.find(t => t.cx === cx && t.cy === cy);
+      const tdef = towerDef(t);
+      ctx.fillStyle = "rgba(255,255,255,0.06)";
+      ctx.fillRect(cx * CELL, cy * CELL, CELL, CELL);
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(t.px, t.py, tdef.range, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (!occupied) {
+      const def = tierDef(state.selectedType, 0);
+      const canAfford = state.gold >= def.cost;
+      ctx.fillStyle = blocked ? "rgba(255,93,108,0.25)"
+                              : canAfford ? "rgba(79,195,247,0.18)" : "rgba(249,199,79,0.18)";
+      ctx.fillRect(cx * CELL, cy * CELL, CELL, CELL);
+      if (!blocked) {
+        ctx.strokeStyle = "rgba(79,195,247,0.5)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx * CELL + CELL / 2, cy * CELL + CELL / 2, def.range, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Range circle for selected tower (always visible).
+  if (state.selectedTower) {
+    const t = state.selectedTower;
+    const tdef = towerDef(t);
+    ctx.strokeStyle = "rgba(79,195,247,0.7)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(t.px, t.py, tdef.range, 0, Math.PI * 2);
+    ctx.stroke();
+    // Selection highlight ring on base.
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(t.cx * CELL + 1, t.cy * CELL + 1, CELL - 2, CELL - 2);
+  }
+
+  // Towers.
+  for (const t of state.towers) {
+    const def = towerDef(t);
+    const size = 12 + t.tier * 2;
+    ctx.fillStyle = def.color;
+    ctx.fillRect(t.px - size, t.py - size, size * 2, size * 2);
+    ctx.fillStyle = "rgba(0,0,0,0.3)";
+    ctx.fillRect(t.px - size, t.py - size, size * 2, size * 2);
+    ctx.fillStyle = def.color;
+    ctx.beginPath();
+    ctx.arc(t.px, t.py, 7 + t.tier, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(t.px, t.py);
+    ctx.rotate(t.angle);
+    ctx.fillStyle = "#0f1115";
+    ctx.fillRect(0, -3, 14 + t.tier * 2, 6);
+    ctx.restore();
+    // Tier pips above tower.
+    for (let i = 0; i <= t.tier; i++) {
+      ctx.fillStyle = "#f9c74f";
+      ctx.beginPath();
+      ctx.arc(t.px - 7 + i * 7, t.py - size - 4, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Projectiles.
+  for (const p of state.projectiles) {
+    const base = p.splash > 0 ? 5 : 3;
+    if (p.acc === "good") {
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, base + 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = p.acc === "bad" ? p.tint : p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.acc === "bad" ? base - 1 : base, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Enemies.
+  for (const e of state.enemies) {
+    if (e.dead) continue;
+    ctx.fillStyle = e.def.color;
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, e.def.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = e.def.outline;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // HP bar.
+    const w = Math.max(18, e.def.size * 2 + 4), h = 4;
+    const hpFrac = Math.max(0, e.hp / e.maxHp);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(e.x - w / 2, e.y - e.def.size - 8, w, h);
+    ctx.fillStyle = hpFrac > 0.5 ? "#7bd88f" : hpFrac > 0.25 ? "#f9c74f" : "#ff5d6c";
+    ctx.fillRect(e.x - w / 2, e.y - e.def.size - 8, w * hpFrac, h);
+  }
+
+  // Floats.
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const f of state.floats) {
+    const alpha = Math.min(1, f.life / 0.5);
+    ctx.globalAlpha = alpha;
+    ctx.font = `${f.weight} 11px ui-sans-serif, system-ui, sans-serif`;
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawMarker(x, y, color, letter) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#0f1115";
+  ctx.font = "bold 12px ui-sans-serif, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(letter, x, y + 1);
+}
+
+// ---------- Boot ----------
+loadLevel(0);
+requestAnimationFrame((t) => { lastT = t; loop(t); });
+</script>
+</body>
+</html>
