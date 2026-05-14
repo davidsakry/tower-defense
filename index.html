@@ -201,6 +201,19 @@
   }
   .overlay .copy-row { display: flex; gap: 8px; margin-top: 6px; }
   .overlay .copy-row button { flex: 1; padding: 6px; font-size: 12px; }
+  .overlay .rate-row {
+    display: flex; gap: 10px; justify-content: center; align-items: center;
+    margin: 0 0 14px;
+  }
+  .overlay .rate-row .rate-label { color: var(--muted); font-size: 13px; }
+  .overlay .rate-btn {
+    background: #181b22; color: var(--ink);
+    border: 1px solid #2c313b; border-radius: 6px;
+    padding: 4px 12px; font-size: 18px; cursor: pointer;
+    line-height: 1;
+  }
+  .overlay .rate-btn:hover { border-color: #4a5260; }
+  .overlay .rate-btn.active { background: #2a3340; border-color: #5a7090; }
   .pause-banner {
     position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
     background: rgba(0,0,0,0.55); color: var(--ink);
@@ -271,6 +284,11 @@
     <h2 id="ovTitle">Game Over</h2>
     <div class="stars" id="ovStars"></div>
     <p id="ovText"></p>
+    <div class="rate-row">
+      <span class="rate-label">Was this round fun?</span>
+      <button id="ovRateUp" class="rate-btn" type="button" title="Thumbs up">👍</button>
+      <button id="ovRateDown" class="rate-btn" type="button" title="Thumbs down">👎</button>
+    </div>
     <details open>
       <summary>ALPHA REPORT</summary>
       <textarea id="ovReport" readonly></textarea>
@@ -301,6 +319,9 @@ const EARLY_START_BONUS = 5;
 const ENEMY_TYPES = {
   fast:    { name: "Scout",   hp: 30,   speed: 115, damage: 1, reward: 2,   color: "#7bd88f", outline: "#2c5e3a", size: 7  },
   grunt:   { name: "Grunt",   hp: 44,   speed: 65,  damage: 2, reward: 2,   color: "#ff5d6c", outline: "#7a1a25", size: 10 },
+  // Archer Grunt — Warcraft I style ranged unit. Stops to shoot at towers. Short range.
+  archer:  { name: "Archer",  hp: 50,   speed: 55,  damage: 2, reward: 3,   color: "#c84444", outline: "#5e1a1a", size: 10,
+             kind: "ranged", towerRange: 55, towerDamage: 5, fireRate: 0.5 },
   armored: { name: "Armored", hp: 90,   speed: 50,  damage: 2, reward: 4,   color: "#d97a3c", outline: "#7a4220", size: 12 },
   tank:    { name: "Tank",    hp: 600,  speed: 32,  damage: 3, reward: 15,  color: "#bf7af0", outline: "#52297a", size: 14 },
   boss:    { name: "Boss",    hp: 1200, speed: 28,  damage: 5, reward: 45,  color: "#e0457b", outline: "#7a1845", size: 18 },
@@ -310,19 +331,19 @@ const ENEMY_TYPES = {
 // Each tower has 3 tiers. costs[0] = placement cost; costs[1]/[2] = upgrade cost from previous tier.
 const TOWER_TIERS = {
   basic: [
-    { name: "Arrow",     desc: "Workhorse single target.",   cost: 20, range: 64, damage: 22, fireRate: 1.2, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 360 },
-    { name: "Arrow II",  desc: "Sharper, longer reach.",     cost: 25, range: 72, damage: 32, fireRate: 1.4, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 380 },
-    { name: "Arrow III", desc: "Sniper. Devastating.",       cost: 40, range: 80, damage: 50, fireRate: 1.6, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 400 },
+    { name: "Arrow",     desc: "Workhorse single target.",   cost: 20, range: 64, damage: 22, fireRate: 1.2, hp: 100, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 360 },
+    { name: "Arrow II",  desc: "Sharper, longer reach.",     cost: 25, range: 72, damage: 32, fireRate: 1.4, hp: 160, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 380 },
+    { name: "Arrow III", desc: "Sniper. Devastating.",       cost: 40, range: 80, damage: 50, fireRate: 1.6, hp: 240, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 400 },
   ],
   rapid: [
-    { name: "Rapid",     desc: "Anti-swarm. Short range.",   cost: 45, range: 50, damage: 22, fireRate: 3.5, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 480 },
-    { name: "Rapid II",  desc: "Faster cadence.",            cost: 55, range: 55, damage: 28, fireRate: 4.5, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 510 },
-    { name: "Rapid III", desc: "Buzzsaw.",                   cost: 80, range: 60, damage: 36, fireRate: 5.5, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 540 },
+    { name: "Rapid",     desc: "Anti-swarm. Short range.",   cost: 45, range: 50, damage: 22, fireRate: 3.5, hp: 100, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 480 },
+    { name: "Rapid II",  desc: "Faster cadence.",            cost: 55, range: 55, damage: 28, fireRate: 4.5, hp: 160, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 510 },
+    { name: "Rapid III", desc: "Buzzsaw.",                   cost: 80, range: 60, damage: 36, fireRate: 5.5, hp: 240, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 540 },
   ],
   cannon: [
-    { name: "Cannon",     desc: "Anti-tank. Long, splashy.", cost: 100, range: 96,  damage: 130, fireRate: 0.6, splash: 45, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 280 },
-    { name: "Cannon II",  desc: "Bigger boom.",              cost: 130, range: 108, damage: 180, fireRate: 0.7, splash: 55, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 290 },
-    { name: "Cannon III", desc: "Devastator.",               cost: 180, range: 120, damage: 260, fireRate: 0.8, splash: 65, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 300 },
+    { name: "Cannon",     desc: "Anti-tank. Long, splashy.", cost: 100, range: 96,  damage: 130, fireRate: 0.6, hp: 140, splash: 45, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 280 },
+    { name: "Cannon II",  desc: "Bigger boom.",              cost: 130, range: 108, damage: 180, fireRate: 0.7, hp: 210, splash: 55, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 290 },
+    { name: "Cannon III", desc: "Devastator.",               cost: 180, range: 120, damage: 260, fireRate: 0.8, hp: 300, splash: 65, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 300 },
   ],
 };
 
@@ -333,9 +354,9 @@ function towerDef(t) { return TOWER_TIERS[t.type][t.tier]; }
 // Each tower has strong / neutral / weak interactions vs each enemy type.
 // Arrow → grunts; Rapid → scouts; Cannon → tanks/boss.
 const TYPE_MULTIPLIERS = {
-  basic:  { grunt: 1.5, fast: 1.0, armored: 0.8, tank: 0.7, boss: 1.0 },
-  rapid:  { grunt: 0.5, fast: 1.5, armored: 0.5, tank: 0.4, boss: 0.6 },
-  cannon: { grunt: 0.8, fast: 0.5, armored: 1.6, tank: 1.5, boss: 1.4 },
+  basic:  { grunt: 1.5, fast: 1.0, archer: 1.0, armored: 0.8, tank: 0.7, boss: 1.0 },
+  rapid:  { grunt: 0.5, fast: 1.5, archer: 1.4, armored: 0.5, tank: 0.4, boss: 0.6 },
+  cannon: { grunt: 0.8, fast: 0.5, archer: 0.7, armored: 1.6, tank: 1.5, boss: 1.4 },
 };
 function matchupMult(towerType, enemyType) {
   const m = TYPE_MULTIPLIERS[towerType];
@@ -388,6 +409,38 @@ function makeLevel1Waves() {
     [{ type: "grunt", count: 24, gap: 0.45, hpMul: 1.90, speedMul: 1.25 },
      { type: "fast",  count: 10, gap: 0.25, delay: 1.5 },
      { type: "boss",  count: 1,  gap: 0,    delay: 3.0 }],
+  ];
+}
+
+function makeLevel5Waves() {
+  // Archers' Ridge — Archer Grunt debut. Archers stop to fire at nearby towers.
+  // Wave curriculum: pure grunts (warm-up) → small archer intro → archer-heavy →
+  // mixed mid-game → finale with archer-escorted boss. Counts kept modest because
+  // the mechanic itself (towers can be damaged/destroyed) adds difficulty.
+  return [
+    [{ type: "grunt", count: 8, gap: 0.55 }],                                // W1: orient to the new map, no archers yet
+    [{ type: "grunt", count: 6, gap: 0.5 },                                  // W2: controlled archer intro (2)
+     { type: "archer", count: 2, gap: 1.5, delay: 1.5 }],
+    [{ type: "fast", count: 8, gap: 0.35 },                                  // W3: scouts force priority split
+     { type: "archer", count: 4, gap: 1.2, delay: 2 }],
+    [{ type: "archer", count: 8, gap: 0.9 }],                                // W4: pure archer pressure
+    [{ type: "armored", count: 4, gap: 0.8 },                                // W5: armored returns + archers
+     { type: "archer", count: 4, gap: 1.1, delay: 2 }],
+    // Mid-boss: full boss at 0.8 hpMul with archer escort.
+    [{ type: "boss", count: 1, gap: 0, hpMul: 0.8 },
+     { type: "archer", count: 5, gap: 1.0, delay: 1.5 }],
+    [{ type: "fast", count: 14, gap: 0.25 },                                 // W7: swarm + archers
+     { type: "archer", count: 6, gap: 0.9, delay: 1.5 }],
+    [{ type: "tank", count: 2, gap: 2.0 },                                   // W8: heavy + ranged
+     { type: "archer", count: 8, gap: 0.8, delay: 1.5 }],
+    [{ type: "grunt", count: 16, gap: 0.4 },                                 // W9: mass + ranged
+     { type: "archer", count: 7, gap: 0.9, delay: 2 }],
+    // Finale: boss + archer escort + tanks + grunts. The defining test.
+    [{ type: "fast", count: 16, gap: 0.22 },
+     { type: "archer", count: 10, gap: 0.7, delay: 1.5 },
+     { type: "armored", count: 8, gap: 0.55, delay: 1.5, hpMul: 1.1 },
+     { type: "tank", count: 3, gap: 1.6, delay: 1, hpMul: 1.2 },
+     { type: "boss", count: 1, gap: 0, delay: 3, hpMul: 1.4 }],
   ];
 }
 
@@ -613,6 +666,36 @@ const LEVELS = [
     ],
     waves: makeLevel4Waves(),
   },
+  {
+    name: "Level 5 — Archers' Ridge",
+    startGold: 70,
+    startLives: 10,
+    waveBonus: 7,
+    maxTier: 1,   // T2 still cap (T3 unlocks at L7 per roadmap)
+    // Two long horizontal corridors (top + mid) with a connecting vertical column.
+    // Lots of "tower neighborhood" spots — but the safe-far positions are blocked,
+    // pushing the player into archer range where Rapid is the counter.
+    pathCells: [
+      [0, 7], [1, 7], [2, 7], [3, 7], [4, 7],
+      [4, 6], [4, 5], [4, 4], [4, 3],
+      [5, 3], [6, 3], [7, 3], [8, 3], [9, 3], [10, 3],
+      [10, 4], [10, 5], [10, 6], [10, 7], [10, 8],
+      [11, 8], [12, 8], [13, 8],
+      [13, 9], [13, 10], [13, 11],
+      [14, 11], [15, 11], [16, 11], [17, 11], [18, 11], [19, 11],
+    ],
+    // Block the "safe-far" Cannon positions (3 cells from path) so Cannons are
+    // forced into archer range where they're weak (0.7×). Plus a few prime spots.
+    blockedCells: [
+      [6, 1],   // safe-far Cannon spot above top corridor
+      [7, 5],   // prime mid-spot covering top corridor AND vertical column
+      [12, 6],  // safe-far Cannon spot above mid corridor
+      [11, 10], // prime spot covering mid + descent
+      [16, 9],  // safe-far Cannon above the right exit
+      [15, 13], // prime late-path corner
+    ],
+    waves: makeLevel5Waves(),
+  },
 ];
 
 // ---------- State ----------
@@ -635,6 +718,7 @@ const state = {
   enemies: [],
   towers: [],
   projectiles: [],
+  fxTracers: [],      // brief lines drawn for archer-style enemy shots
   floats: [],
   selectedType: "basic",     // for build mode
   selectedTower: null,        // for upgrade mode
@@ -644,6 +728,7 @@ const state = {
   gameOver: false,
   won: false,
   gameTime: 0,
+  nextTowerId: 1,
   analytics: {
     totalKills: 0,
     totalLeaks: 0,
@@ -653,6 +738,12 @@ const state = {
     upgrades: 0,
     sells: 0,
     damageByPair: {},
+    killsByPair: {},
+    enemyStats: {},     // keyed by type: {spawned, killed, leaked, deathProgresses[], aliveTimes[], dmgAbsorbed}
+    funRating: null,    // 'up' | 'down' | null — player verdict on whether the round was fun
+    towersLost: 0,
+    towerDamageByEnemy: {},  // enemy type → total HP damage dealt to towers
+    enemyShotsByType: {},    // enemy type → shots fired at towers (archers etc.)
     waves: [],
     seed: 0,
   },
@@ -714,6 +805,20 @@ document.getElementById("ovCopy").addEventListener("click", async () => {
   } catch (e) {
     ta.select(); document.execCommand("copy");
   }
+});
+
+function setFunRating(rating) {
+  state.analytics.funRating = rating;
+  document.getElementById("ovRateUp").classList.toggle("active", rating === "up");
+  document.getElementById("ovRateDown").classList.toggle("active", rating === "down");
+  const ta = document.getElementById("ovReport");
+  if (ta) ta.value = formatReport(state.won, calcStars());
+}
+document.getElementById("ovRateUp").addEventListener("click", () => {
+  setFunRating(state.analytics.funRating === "up" ? null : "up");
+});
+document.getElementById("ovRateDown").addEventListener("click", () => {
+  setFunRating(state.analytics.funRating === "down" ? null : "down");
 });
 
 elTpClose.addEventListener("click", deselectTower);
@@ -795,7 +900,7 @@ function refreshWavePreview() {
   const counts = {};
   for (const phase of wave) counts[phase.type] = (counts[phase.type] || 0) + phase.count;
   const parts = [];
-  for (const k of ["fast", "grunt", "armored", "tank", "boss"]) {
+  for (const k of ["fast", "grunt", "archer", "armored", "tank", "boss"]) {
     if (!counts[k]) continue;
     const name = ENEMY_TYPES[k].name + (counts[k] > 1 ? "s" : "");
     parts.push(`<span class="enemy ${k}">${counts[k]} ${name}</span>`);
@@ -824,6 +929,7 @@ function loadLevel(idx) {
   state.enemies = [];
   state.towers = [];
   state.projectiles = [];
+  state.fxTracers = [];
   state.floats = [];
   state.selectedType = "basic";
   state.selectedTower = null;
@@ -831,6 +937,7 @@ function loadLevel(idx) {
   state.won = false;
   state.paused = false;
   state.gameTime = 0;
+  state.nextTowerId = 1;
   state.analytics = {
     totalKills: 0,
     totalLeaks: 0,
@@ -840,6 +947,12 @@ function loadLevel(idx) {
     upgrades: 0,
     sells: 0,
     damageByPair: {},
+    killsByPair: {},
+    enemyStats: {},
+    funRating: null,
+    towersLost: 0,
+    towerDamageByEnemy: {},
+    enemyShotsByType: {},
     waves: [],
     seed: Date.now(),
   };
@@ -865,6 +978,7 @@ function tryPlaceTower(cx, cy) {
   state.gold -= def.cost;
   state.analytics.totalInvested += def.cost;
   state.towers.push({
+    id: state.nextTowerId++,
     cx, cy,
     px: cx * CELL + CELL / 2,
     py: cy * CELL + CELL / 2,
@@ -874,6 +988,17 @@ function tryPlaceTower(cx, cy) {
     priority: "first",
     cooldown: 0,
     angle: 0,
+    placedAt: state.gameTime,
+    shotsFired: 0,
+    damageDealt: 0,
+    kills: 0,
+    damageByType: {},
+    killsByType: {},
+    hp: def.hp,
+    maxHp: def.hp,
+    hpFlash: 0,
+    dmgTaken: 0,
+    dmgTakenByType: {},
   });
   rebuildLevelPick();
   flash(`Placed ${def.name}.`);
@@ -918,6 +1043,7 @@ function refreshTowerPanel() {
     statLine("Range",  cur.range,    next ? next.range : null),
     statLine("Damage", cur.damage,   next ? next.damage : null),
     statLine("Rate",   cur.fireRate, next ? next.fireRate : null, 2, "/s"),
+    statLine("HP",     `${Math.round(t.hp)}/${t.maxHp}`, next ? `(rebuild → ${next.hp})` : null),
   ];
   if (cur.splash) lines.push(statLine("Splash", cur.splash, next ? next.splash : null));
   lines.push(`<div class="stat-line"><span></span><span style="color: var(--muted); font-size: 11px;">${matchupSummary(t.type)}</span></div>`);
@@ -936,9 +1062,12 @@ function refreshTowerPanel() {
     elTpUpgrade.disabled = true;
   }
   elTpUpgrade.style.display = "";
-  // Sell
-  const refund = Math.floor(t.invested * SELL_REFUND);
-  elTpSell.textContent = `Sell  +$${refund}`;
+  // Sell — refund scales with current HP fraction.
+  const hpFrac = Math.max(0, Math.min(1, t.hp / t.maxHp));
+  const refund = Math.floor(t.invested * SELL_REFUND * hpFrac);
+  elTpSell.textContent = hpFrac < 1
+    ? `Sell  +$${refund}  (${Math.round(hpFrac * 100)}% HP)`
+    : `Sell  +$${refund}`;
   // Priority
   elTpPriority.value = t.priority;
 }
@@ -962,13 +1091,18 @@ function upgradeTower(t) {
   state.analytics.upgrades++;
   t.invested += next.cost;
   t.tier++;
+  // Upgrade rebuilds the tower at full HP at the new tier cap.
+  t.maxHp = next.hp;
+  t.hp = next.hp;
   flash(`Upgraded to ${next.name}.`);
   refreshTowerPanel();
   updateUI();
 }
 
 function sellTower(t) {
-  const refund = Math.floor(t.invested * SELL_REFUND);
+  // Damaged towers refund less — sell value scales with current HP fraction.
+  const hpFrac = Math.max(0, Math.min(1, t.hp / t.maxHp));
+  const refund = Math.floor(t.invested * SELL_REFUND * hpFrac);
   state.gold += refund;
   state.analytics.totalRefunded += refund;
   state.analytics.sells++;
@@ -1020,9 +1154,14 @@ function startNextWave() {
     startTime: state.gameTime,
     startGold: state.gold,
     startLives: state.lives,
+    livesLow: state.lives,
+    goldLow: state.gold,
+    peakEnemies: 0,
     kills: 0,
     leaks: 0,
     leakedTypes: {},
+    towersLost: 0,
+    towerDmgTaken: 0,
   });
   rebuildLevelPick();
   refreshWavePreview();
@@ -1040,6 +1179,8 @@ function closeCurrentWaveLog() {
 function recordEnemyEnd(e, isLeak) {
   const totalSeg = Math.max(1, state.pathPx.length - 1);
   const progress = isLeak ? 1.0 : Math.min(1.0, (e.idx + e.t) / totalSeg);
+  const es = state.analytics.enemyStats;
+  if (es[e.type]) es[e.type].deathProgresses.push(progress);
   const w = state.analytics.waves[state.analytics.waves.length - 1];
   if (!w || w.endTime != null) return;
   w.maxReached = Math.max(w.maxReached || 0, progress);
@@ -1097,7 +1238,12 @@ function spawnEnemy(phase) {
     reward: reward,
     dead: false,
     reached: false,
+    spawnTime: state.gameTime,
+    dmgTaken: 0,
   });
+  const es = state.analytics.enemyStats;
+  if (!es[phase.type]) es[phase.type] = { spawned: 0, killed: 0, leaked: 0, deathProgresses: [], aliveTimes: [], dmgAbsorbed: 0 };
+  es[phase.type].spawned++;
 }
 
 // ---------- Targeting ----------
@@ -1119,6 +1265,68 @@ function pickTarget(tower) {
     if (score > bestScore) { bestScore = score; best = e; }
   }
   return best;
+}
+
+// Enemy → tower targeting. Archers pick the closest tower within their range.
+function pickTowerTarget(enemy) {
+  const range = enemy.def.towerRange || 0;
+  let best = null, bestDist = Infinity;
+  for (const t of state.towers) {
+    const d = Math.hypot(t.px - enemy.x, t.py - enemy.y);
+    if (d > range) continue;
+    if (d < bestDist) { bestDist = d; best = t; }
+  }
+  return best;
+}
+
+function enemyFireAtTower(enemy, tower) {
+  // Visual tracer; lasts 250ms.
+  state.fxTracers.push({
+    x1: enemy.x, y1: enemy.y, x2: tower.px, y2: tower.py,
+    t: 0.25, color: enemy.def.outline || "#ff5d6c",
+  });
+  state.analytics.enemyShotsByType[enemy.type] =
+    (state.analytics.enemyShotsByType[enemy.type] || 0) + 1;
+  damageTower(tower, enemy.def.towerDamage, enemy.type);
+}
+
+function damageTower(tower, dmg, fromType) {
+  tower.hp -= dmg;
+  tower.hpFlash = 0.25;
+  tower.dmgTaken += dmg;
+  tower.dmgTakenByType[fromType] = (tower.dmgTakenByType[fromType] || 0) + dmg;
+  state.analytics.towerDamageByEnemy[fromType] =
+    (state.analytics.towerDamageByEnemy[fromType] || 0) + dmg;
+  const w = state.analytics.waves[state.analytics.waves.length - 1];
+  if (w && w.endTime == null) w.towerDmgTaken += dmg;
+  // Damage number on the tower so the player sees it.
+  state.floats.push({
+    x: tower.px, y: tower.py - 14,
+    text: `-${Math.round(dmg)}`,
+    color: "#ff5d6c",
+    weight: "normal",
+    life: 0.7,
+    vy: -28,
+  });
+  if (tower.hp <= 0) destroyTower(tower);
+}
+
+function destroyTower(tower) {
+  state.analytics.towersLost++;
+  const w = state.analytics.waves[state.analytics.waves.length - 1];
+  if (w && w.endTime == null) w.towersLost++;
+  state.towers = state.towers.filter(x => x !== tower);
+  if (state.selectedTower === tower) deselectTower();
+  state.floats.push({
+    x: tower.px, y: tower.py,
+    text: `TOWER LOST`,
+    color: "#ff5d6c",
+    weight: "bold",
+    life: 1.4,
+    vy: -22,
+  });
+  rebuildLevelPick();
+  updateUI();
 }
 
 // ---------- Main loop ----------
@@ -1155,6 +1363,24 @@ function update(dt) {
   // Move enemies.
   for (const e of state.enemies) {
     if (e.dead || e.reached) continue;
+
+    // Ranged enemies (archers) stop when a tower is inside their attack range
+    // and fire at it; they only resume walking when no tower is in range.
+    if (e.def.kind === "ranged") {
+      e.stopCooldown = (e.stopCooldown || 0) - dt;
+      const tgt = pickTowerTarget(e);
+      if (tgt) {
+        e.stopped = true;
+        if (e.stopCooldown <= 0) {
+          enemyFireAtTower(e, tgt);
+          e.stopCooldown = 1 / e.def.fireRate;
+        }
+        continue;  // skip movement this frame
+      } else {
+        e.stopped = false;
+      }
+    }
+
     const from = state.pathPx[e.idx];
     const to = state.pathPx[e.idx + 1];
     if (!to) { e.reached = true; continue; }
@@ -1182,6 +1408,7 @@ function update(dt) {
       if (t.cooldown <= 0) {
         t.cooldown = 1 / def.fireRate;
         const acc = rollAccuracy();
+        t.shotsFired++;
         state.projectiles.push({
           x: t.px, y: t.py,
           tx: target.x, ty: target.y,
@@ -1193,6 +1420,7 @@ function update(dt) {
           acc: acc.kind,
           tint: acc.tint,
           towerType: t.type,
+          tower: t,
         });
       }
     }
@@ -1210,10 +1438,10 @@ function update(dt) {
       if (p.splash > 0) {
         for (const e of state.enemies) {
           if (e.dead || e.reached) continue;
-          if (Math.hypot(e.x - p.tx, e.y - p.ty) <= p.splash) damageEnemy(e, p.damage, p.acc, p.towerType);
+          if (Math.hypot(e.x - p.tx, e.y - p.ty) <= p.splash) damageEnemy(e, p.damage, p.acc, p.towerType, p.tower);
         }
       } else if (p.target && !p.target.dead && !p.target.reached) {
-        damageEnemy(p.target, p.damage, p.acc, p.towerType);
+        damageEnemy(p.target, p.damage, p.acc, p.towerType, p.tower);
       }
       p.spent = true;
     } else {
@@ -1225,6 +1453,15 @@ function update(dt) {
 
   // Floats.
   for (const f of state.floats) { f.y += f.vy * dt; f.life -= dt; }
+
+  // Tower hit-flash decay.
+  for (const t of state.towers) {
+    if (t.hpFlash > 0) t.hpFlash = Math.max(0, t.hpFlash - dt);
+  }
+
+  // Enemy-shot tracers (archer arrows).
+  for (const fx of state.fxTracers) fx.t -= dt;
+  state.fxTracers = state.fxTracers.filter(fx => fx.t > 0);
   state.floats = state.floats.filter(f => f.life > 0);
 
   // Enemies that reached the end.
@@ -1233,6 +1470,12 @@ function update(dt) {
       e.counted = true;
       state.lives -= e.damage;
       state.analytics.totalLeaks++;
+      const es = state.analytics.enemyStats;
+      if (es[e.type]) {
+        es[e.type].leaked++;
+        es[e.type].dmgAbsorbed += e.dmgTaken;
+        es[e.type].aliveTimes.push(state.gameTime - e.spawnTime);
+      }
       const w = state.analytics.waves[state.analytics.waves.length - 1];
       if (w && w.endTime == null) {
         w.leaks++;
@@ -1246,6 +1489,16 @@ function update(dt) {
     }
   }
   state.enemies = state.enemies.filter(e => !e.dead && !e.reached);
+
+  // Per-wave intensity sampling.
+  if (state.inWave) {
+    const w = state.analytics.waves[state.analytics.waves.length - 1];
+    if (w && w.endTime == null) {
+      if (state.enemies.length > w.peakEnemies) w.peakEnemies = state.enemies.length;
+      if (state.lives < w.livesLow) w.livesLow = state.lives;
+      if (state.gold < w.goldLow) w.goldLow = state.gold;
+    }
+  }
 
   // End-of-wave logic.
   if (state.inWave && isSpawnDone() && state.enemies.length === 0) {
@@ -1264,15 +1517,20 @@ function update(dt) {
   updateUI();
 }
 
-function damageEnemy(e, dmg, acc, towerType) {
+function damageEnemy(e, dmg, acc, towerType, tower) {
   const mult = towerType ? matchupMult(towerType, e.type) : 1.0;
   const final = dmg * mult;
   const rounded = Math.round(final);
   e.hp -= final;
+  e.dmgTaken += final;
   // Track damage by matchup for analytics.
   if (towerType) {
     const pair = `${towerType}-${e.type}`;
     state.analytics.damageByPair[pair] = (state.analytics.damageByPair[pair] || 0) + final;
+  }
+  if (tower) {
+    tower.damageDealt += final;
+    tower.damageByType[e.type] = (tower.damageByType[e.type] || 0) + final;
   }
   // Float color also reflects effective hit: green-ish if super-effective, dim if resisted.
   let floatColor;
@@ -1294,6 +1552,20 @@ function damageEnemy(e, dmg, acc, towerType) {
     e.dead = true;
     state.gold += e.reward;
     state.analytics.totalKills++;
+    if (tower) {
+      tower.kills++;
+      tower.killsByType[e.type] = (tower.killsByType[e.type] || 0) + 1;
+    }
+    if (towerType) {
+      const pair = `${towerType}-${e.type}`;
+      state.analytics.killsByPair[pair] = (state.analytics.killsByPair[pair] || 0) + 1;
+    }
+    const es = state.analytics.enemyStats;
+    if (es[e.type]) {
+      es[e.type].killed++;
+      es[e.type].dmgAbsorbed += e.dmgTaken;
+      es[e.type].aliveTimes.push(state.gameTime - e.spawnTime);
+    }
     const w = state.analytics.waves[state.analytics.waves.length - 1];
     if (w && w.endTime == null) w.kills++;
     recordEnemyEnd(e, false);
@@ -1326,6 +1598,8 @@ function endGame(won) {
   }
   const elOvReport = document.getElementById("ovReport");
   if (elOvReport) elOvReport.value = formatReport(won, stars);
+  document.getElementById("ovRateUp").classList.remove("active");
+  document.getElementById("ovRateDown").classList.remove("active");
   elOverlay.classList.add("show");
 }
 
@@ -1379,9 +1653,14 @@ function formatReport(won, stars) {
     else if ((w.maxReached || 0) > 0.30)   tag = "MED";
     else if (w.maxReached != null)         tag = "EASY";
     else                                    tag = "—";
+    const closeCall = (w.livesLow != null && w.livesLow < w.startLives && w.leaks === 0) ? " ⚠CLOSE" : "";
+    const peak = w.peakEnemies || 0;
+    const livesLow = (w.livesLow != null) ? w.livesLow : endL;
+    const towerLossNote = (w.towersLost > 0) ? `  T-${w.towersLost}` : "";
+    const towerHurtNote = (!w.towersLost && w.towerDmgTaken > 0) ? `  Thp-${Math.round(w.towerDmgTaken)}` : "";
     waveRows.push(
       `  W${String(w.idx).padStart(2)}  ${dur.padStart(5)}s  ${sign}$${earned}`.padEnd(28)
-      + ` ${w.startLives}→${endL}  k${w.kills}/l${w.leaks}  ${maxR}/${avgK}  [${tag}]${leakNote}`
+      + ` ${w.startLives}→${endL}  k${w.kills}/l${w.leaks}  ${maxR}/${avgK}  peak${peak}  livesLow${livesLow}${towerLossNote}${towerHurtNote}  [${tag}]${leakNote}${closeCall}`
     );
   }
   if (waveRows.length === 0) waveRows.push("  (no waves played)");
@@ -1402,7 +1681,8 @@ function formatReport(won, stars) {
 
   // Damage matrix: rows = towers, cols = enemy types.
   const towerKeys = ["basic", "rapid", "cannon"];
-  const enemyKeys = ["grunt", "fast", "armored", "tank", "boss"];
+  const enemyKeys = ["grunt", "fast", "archer", "armored", "tank", "boss"];
+  const towerLabel = (k) => k === "basic" ? "Arrow" : k === "rapid" ? "Rapid" : "Cannon";
   const dmRows = [];
   const headerCols = enemyKeys.map(k => ENEMY_TYPES[k].name.padStart(8)).join(" ");
   dmRows.push("           " + headerCols);
@@ -1412,16 +1692,121 @@ function formatReport(won, stars) {
       const v = a.damageByPair[`${tk}-${ek}`] || 0;
       row.push(Math.round(v).toString().padStart(8));
     }
-    const tn = (tk === "basic" ? "Arrow" : tk === "rapid" ? "Rapid" : "Cannon").padEnd(10);
-    dmRows.push(tn + " " + row.join(" "));
+    dmRows.push(towerLabel(tk).padEnd(10) + " " + row.join(" "));
   }
 
+  // Kills matrix.
+  const kmRows = [];
+  kmRows.push("           " + headerCols);
+  for (const tk of towerKeys) {
+    const row = [];
+    for (const ek of enemyKeys) {
+      const v = a.killsByPair[`${tk}-${ek}`] || 0;
+      row.push(v.toString().padStart(8));
+    }
+    kmRows.push(towerLabel(tk).padEnd(10) + " " + row.join(" "));
+  }
+
+  // Enemy census.
+  const censusRows = [];
+  const totalShots = state.towers.reduce((s,t) => s + (t.shotsFired || 0), 0);
+  for (const ek of enemyKeys) {
+    const s = a.enemyStats[ek];
+    if (!s || s.spawned === 0) continue;
+    const dpArr = s.deathProgresses;
+    const avgDeath = dpArr.length
+      ? Math.round(100 * dpArr.reduce((x,y) => x+y, 0) / dpArr.length) + "%"
+      : "—";
+    const atArr = s.aliveTimes;
+    const avgAlive = atArr.length
+      ? (atArr.reduce((x,y) => x+y, 0) / atArr.length).toFixed(1) + "s"
+      : "—";
+    censusRows.push(
+      `  ${ENEMY_TYPES[ek].name.padEnd(8)} spawned ${String(s.spawned).padStart(3)}  killed ${String(s.killed).padStart(3)}  leaked ${String(s.leaked).padStart(2)}  avgDeath ${avgDeath.padStart(4)}  avgAlive ${avgAlive.padStart(5)}  dmgAbsorbed ${Math.round(s.dmgAbsorbed)}`
+    );
+  }
+  if (censusRows.length === 0) censusRows.push("  (no enemies spawned)");
+
+  // Tower scoreboard — every tower currently standing, sorted by damage.
+  const scoreboard = [];
+  const sortedTowers = [...state.towers].sort((x,y) => (y.damageDealt || 0) - (x.damageDealt || 0));
+  const topDmg = sortedTowers.length ? (sortedTowers[0].damageDealt || 0) : 0;
+  for (let i = 0; i < sortedTowers.length; i++) {
+    const t = sortedTowers[i];
+    const label = towerLabel(t.type);
+    const tierStr = `T${t.tier + 1}`;
+    const dmg = Math.round(t.damageDealt || 0);
+    const shots = t.shotsFired || 0;
+    const kills = t.kills || 0;
+    const dpsAvg = state.gameTime > 0 ? (dmg / state.gameTime).toFixed(1) : "0.0";
+    const sharePct = topDmg > 0 ? Math.round(100 * dmg / topDmg) : 0;
+    const tag = (i === 0 && dmg > 0) ? "  [MVP]"
+              : (topDmg > 0 && dmg < topDmg * 0.05) ? "  [bench]"
+              : "";
+    scoreboard.push(
+      `  #${i+1} ${label.padEnd(6)} (${t.cx},${t.cy})  ${tierStr}  shots ${String(shots).padStart(4)}  dmg ${String(dmg).padStart(5)}  kills ${String(kills).padStart(3)}  dps≈${dpsAvg.padStart(5)}  share ${String(sharePct).padStart(3)}%${tag}`
+    );
+  }
+  if (scoreboard.length === 0) scoreboard.push("  (no towers standing)");
+
+  // Tower-casualty report.
+  const casualtyRows = [];
+  const totalTowerDmg = Object.values(a.towerDamageByEnemy).reduce((x,y) => x+y, 0);
+  casualtyRows.push(`  Destroyed: ${a.towersLost}   ·   Total HP taken: ${Math.round(totalTowerDmg)}`);
+  const dmgByEnemy = Object.entries(a.towerDamageByEnemy)
+    .filter(([k,v]) => v > 0)
+    .sort((x,y) => y[1] - x[1]);
+  if (dmgByEnemy.length > 0) {
+    const parts = dmgByEnemy.map(([k,v]) =>
+      `${ENEMY_TYPES[k] ? ENEMY_TYPES[k].name : k} ${Math.round(v)}`
+    );
+    casualtyRows.push(`  Source: ${parts.join("  ·  ")}`);
+  }
+  const wounded = state.towers
+    .filter(t => t.hp < t.maxHp)
+    .sort((x,y) => (x.hp/x.maxHp) - (y.hp/y.maxHp));
+  for (const t of wounded) {
+    const pct = Math.round(100 * t.hp / t.maxHp);
+    casualtyRows.push(`  Wounded: ${towerLabel(t.type)} (${t.cx},${t.cy})  T${t.tier+1}  ${Math.round(t.hp)}/${t.maxHp}  (${pct}%)`);
+  }
+  if (a.towersLost === 0 && totalTowerDmg === 0) casualtyRows.length = 0;
+
+  // Path-kill histogram (5 bins by death progress).
+  const bins = [0, 0, 0, 0, 0];
+  let leakBin = 0;
+  for (const ek of enemyKeys) {
+    const s = a.enemyStats[ek];
+    if (!s) continue;
+    for (const p of s.deathProgresses) {
+      if (p >= 1.0) leakBin++;
+      else {
+        const idx = Math.min(4, Math.floor(p * 5));
+        bins[idx]++;
+      }
+    }
+  }
+  const maxBin = Math.max(1, ...bins, leakBin);
+  const barFor = (n) => "█".repeat(Math.round(20 * n / maxBin)).padEnd(20, " ");
+  const histRows = [
+    `   0-20%  ${barFor(bins[0])}  ${bins[0]} kills`,
+    `  20-40%  ${barFor(bins[1])}  ${bins[1]} kills`,
+    `  40-60%  ${barFor(bins[2])}  ${bins[2]} kills`,
+    `  60-80%  ${barFor(bins[3])}  ${bins[3]} kills`,
+    ` 80-100%  ${barFor(bins[4])}  ${bins[4]} kills`,
+    `   LEAKS  ${barFor(leakBin)}  ${leakBin}`,
+  ];
+
+  const verdict = a.funRating === "up" ? "👍 fun"
+                : a.funRating === "down" ? "👎 not fun"
+                : "— (not rated)";
   return [
     `=== ${lv.name.toUpperCase()} REPORT ===`,
+    `Player verdict: ${verdict}`,
     `Result: ${result}`,
     `Lives: ${state.lives}/${lv.startLives}   Gold final: $${state.gold}   Time: ${state.gameTime.toFixed(1)}s`,
     `Income: $${totalIncome}   Tower spend: $${a.totalInvested}   Refunds: $${a.totalRefunded}`,
     `Surplus ratio: ${surplusRatio}% of income left over`,
+    `Total shots fired: ${totalShots}`,
     ``,
     `Roster at end (value $${standingValue}):`,
     ...rosterLines,
@@ -1431,11 +1816,24 @@ function formatReport(won, stars) {
     `Tower placements (col,row):`,
     ...placementLines,
     ``,
-    `Wave detail  [dur · earned · lives · kills/leaks · maxReach / avgKillPoint]:`,
+    `Wave detail  [dur · earned · lives · kills/leaks · maxReach/avgKillPt · peak · livesLow]:`,
     ...waveRows,
     ``,
+    `Enemy census  [where they die · how long they live]:`,
+    ...censusRows,
+    ``,
+    `Tower scoreboard  [sorted by damage; MVP = top, bench = <5% of top]:`,
+    ...scoreboard,
+    ``,
+    ...(casualtyRows.length > 0 ? [`Tower casualties:`, ...casualtyRows, ``] : []),
     `Damage dealt by matchup:`,
     ...dmRows,
+    ``,
+    `Kills by matchup (who closes the kill):`,
+    ...kmRows,
+    ``,
+    `Path-kill histogram (where on the path enemies die):`,
+    ...histRows,
     ``,
     `Totals: ${a.totalKills} killed, ${a.totalLeaks} leaked, ${a.earlyStarts} early-starts used`,
   ].join("\n");
@@ -1566,6 +1964,33 @@ function render() {
       ctx.arc(t.px - 7 + i * 7, t.py - size - 4, 2, 0, Math.PI * 2);
       ctx.fill();
     }
+    // Hit flash overlay — brief red wash when struck.
+    if (t.hpFlash > 0) {
+      ctx.fillStyle = `rgba(255,80,80,${0.55 * (t.hpFlash / 0.25)})`;
+      ctx.fillRect(t.px - size, t.py - size, size * 2, size * 2);
+    }
+    // HP bar — only visible when damaged.
+    if (t.hp < t.maxHp) {
+      const bw = Math.max(20, size * 2), bh = 4;
+      const frac = Math.max(0, t.hp / t.maxHp);
+      ctx.fillStyle = "#000";
+      ctx.fillRect(t.px - bw / 2, t.py + size + 3, bw, bh);
+      ctx.fillStyle = frac > 0.5 ? "#7bd88f" : frac > 0.25 ? "#f9c74f" : "#ff5d6c";
+      ctx.fillRect(t.px - bw / 2, t.py + size + 3, bw * frac, bh);
+    }
+  }
+
+  // Enemy-shot tracers (archer arrows).
+  for (const fx of state.fxTracers) {
+    const alpha = Math.max(0, fx.t / 0.25);
+    ctx.strokeStyle = fx.color;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(fx.x1, fx.y1);
+    ctx.lineTo(fx.x2, fx.y2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   // Projectiles.
@@ -1593,6 +2018,21 @@ function render() {
     ctx.strokeStyle = e.def.outline;
     ctx.lineWidth = 2;
     ctx.stroke();
+    // Archer marker — small bow arc on top + range halo while stopped.
+    if (e.def.kind === "ranged") {
+      if (e.stopped) {
+        ctx.strokeStyle = "rgba(255,80,80,0.18)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.def.towerRange, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "#f4c542";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y - e.def.size + 2, e.def.size - 2, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+    }
     // HP bar.
     const w = Math.max(18, e.def.size * 2 + 4), h = 4;
     const hpFrac = Math.max(0, e.hp / e.maxHp);
