@@ -117,6 +117,8 @@
   .wave-preview .enemy.grunt   { color: #ff5d6c; }
   .wave-preview .enemy.armored { color: #d97a3c; }
   .wave-preview .enemy.tank    { color: #bf7af0; }
+  .wave-preview .enemy.archer  { color: #c84444; }
+  .wave-preview .enemy.sapper  { color: #9b6dd8; }
   .wave-preview .enemy.boss    { color: #e0457b; font-weight: 700; }
   #msg {
     text-align: center;
@@ -316,34 +318,49 @@ const SELL_REFUND = 0.7;
 const EARLY_START_BONUS = 5;
 
 // ---------- Enemy types ----------
+// Threat hierarchy locked in: Grunt baseline → Scout → Archer → Armored → Tank,
+// each only "slightly" tougher than the last. Boss is the wall (big jump).
+// Calibrated so "one tower kills one matched enemy" — grunt dies to 1 arrow pass,
+// 3 scouts die to 1 rapid, 1 tank dies to 1 cannon as it crosses range.
 const ENEMY_TYPES = {
-  fast:    { name: "Scout",   hp: 30,   speed: 115, damage: 1, reward: 2,   color: "#7bd88f", outline: "#2c5e3a", size: 7  },
-  grunt:   { name: "Grunt",   hp: 44,   speed: 65,  damage: 2, reward: 2,   color: "#ff5d6c", outline: "#7a1a25", size: 10 },
+  fast:    { name: "Scout",   hp: 22,   speed: 115, damage: 1, reward: 2,   color: "#7bd88f", outline: "#2c5e3a", size: 7  },
+  grunt:   { name: "Grunt",   hp: 40,   speed: 65,  damage: 2, reward: 2,   color: "#ff5d6c", outline: "#7a1a25", size: 10 },
   // Archer Grunt — Warcraft I style ranged unit. Stops to shoot at towers. Short range.
-  archer:  { name: "Archer",  hp: 50,   speed: 55,  damage: 2, reward: 3,   color: "#c84444", outline: "#5e1a1a", size: 10,
-             kind: "ranged", towerRange: 55, towerDamage: 5, fireRate: 0.5 },
+  archer:  { name: "Archer",  hp: 70,   speed: 55,  damage: 2, reward: 3,   color: "#c84444", outline: "#5e1a1a", size: 10,
+             kind: "ranged", towerRange: 50, towerDamage: 5, fireRate: 0.5 },
+  // Sapper: scout-class mobile bomber. Walks the path without stopping; lobs
+  // up to 3 explosives at any tower in 50px range. Each explosive = 5 dmg
+  // (same as an Archer shot). Unlocks at L7 as the new threat for "real game"
+  // arms race tier — Rapid II (range 55) is its counter (outranges + 1.5×).
+  sapper:  { name: "Sapper",  hp: 50,   speed: 80,  damage: 2, reward: 4,   color: "#9b6dd8", outline: "#3d2566", size: 8,
+             kind: "mobile-ranged", towerRange: 50, towerDamage: 5, fireRate: 0.4, ammo: 3 },
   armored: { name: "Armored", hp: 90,   speed: 50,  damage: 2, reward: 4,   color: "#d97a3c", outline: "#7a4220", size: 12 },
-  tank:    { name: "Tank",    hp: 600,  speed: 32,  damage: 3, reward: 15,  color: "#bf7af0", outline: "#52297a", size: 14 },
-  boss:    { name: "Boss",    hp: 1200, speed: 28,  damage: 5, reward: 45,  color: "#e0457b", outline: "#7a1845", size: 18 },
+  tank:    { name: "Tank",    hp: 220,  speed: 32,  damage: 3, reward: 8,   color: "#bf7af0", outline: "#52297a", size: 14 },
+  boss:    { name: "Boss",    hp: 700,  speed: 28,  damage: 5, reward: 25,  color: "#e0457b", outline: "#7a1845", size: 18 },
 };
 
 // ---------- Towers (tier system) ----------
 // Each tower has 3 tiers. costs[0] = placement cost; costs[1]/[2] = upgrade cost from previous tier.
 const TOWER_TIERS = {
+  // DPS hierarchy locked in: Arrow ~26, Rapid ~30, Cannon ~36 at T1.
+  // T2/T3 scale ~1.7×/~2.9× from T1. Cannon T1 splash is intentionally small (10).
+  // HP curve: T1 → T2 → T3 is +10% per upgrade (locked 2026-05-15). Upgrades
+  // are about DPS / range / mechanics, not durability. Damaged towers heal via
+  // wave-end repair (25% of dmg taken that wave) — see processWaveEnd.
   basic: [
     { name: "Arrow",     desc: "Workhorse single target.",   cost: 20, range: 64, damage: 22, fireRate: 1.2, hp: 100, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 360 },
-    { name: "Arrow II",  desc: "Sharper, longer reach.",     cost: 25, range: 72, damage: 32, fireRate: 1.4, hp: 160, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 380 },
-    { name: "Arrow III", desc: "Sniper. Devastating.",       cost: 40, range: 80, damage: 50, fireRate: 1.6, hp: 240, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 400 },
+    { name: "Arrow II",  desc: "Sharper, longer reach.",     cost: 25, range: 72, damage: 28, fireRate: 1.4, hp: 110, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 380 },
+    { name: "Arrow III", desc: "Sniper. Devastating.",       cost: 40, range: 80, damage: 50, fireRate: 1.6, hp: 121, color: "#4fc3f7", projectile: "#cfe9ff", projSpeed: 400 },
   ],
   rapid: [
-    { name: "Rapid",     desc: "Anti-swarm. Short range.",   cost: 45, range: 50, damage: 22, fireRate: 3.5, hp: 100, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 480 },
-    { name: "Rapid II",  desc: "Faster cadence.",            cost: 55, range: 55, damage: 28, fireRate: 4.5, hp: 160, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 510 },
-    { name: "Rapid III", desc: "Buzzsaw.",                   cost: 80, range: 60, damage: 36, fireRate: 5.5, hp: 240, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 540 },
+    { name: "Rapid",     desc: "Anti-swarm. Short range.",   cost: 45, range: 50, damage:  9, fireRate: 3.4, hp: 100, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 480 },
+    { name: "Rapid II",  desc: "Faster cadence.",            cost: 55, range: 55, damage: 14, fireRate: 3.8, hp: 110, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 510 },
+    { name: "Rapid III", desc: "Buzzsaw.",                   cost: 80, range: 60, damage: 22, fireRate: 4.2, hp: 121, color: "#7bd88f", projectile: "#d8f6c5", projSpeed: 540 },
   ],
   cannon: [
-    { name: "Cannon",     desc: "Anti-tank. Long, splashy.", cost: 100, range: 96,  damage: 130, fireRate: 0.6, hp: 140, splash: 45, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 280 },
-    { name: "Cannon II",  desc: "Bigger boom.",              cost: 130, range: 108, damage: 180, fireRate: 0.7, hp: 210, splash: 55, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 290 },
-    { name: "Cannon III", desc: "Devastator.",               cost: 180, range: 120, damage: 260, fireRate: 0.8, hp: 300, splash: 65, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 300 },
+    { name: "Cannon",     desc: "Anti-tank. Long reach.",    cost: 100, range: 96,  damage:  60, fireRate: 0.6, hp: 140, splash: 10, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 280 },
+    { name: "Cannon II",  desc: "Bigger boom.",              cost: 130, range: 108, damage:  95, fireRate: 0.65, hp: 154, splash: 35, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 290 },
+    { name: "Cannon III", desc: "Devastator.",               cost: 180, range: 120, damage: 150, fireRate: 0.7, hp: 169, splash: 55, color: "#f9c74f", projectile: "#ffe69a", projSpeed: 300 },
   ],
 };
 
@@ -354,9 +371,9 @@ function towerDef(t) { return TOWER_TIERS[t.type][t.tier]; }
 // Each tower has strong / neutral / weak interactions vs each enemy type.
 // Arrow → grunts; Rapid → scouts; Cannon → tanks/boss.
 const TYPE_MULTIPLIERS = {
-  basic:  { grunt: 1.5, fast: 1.0, archer: 1.0, armored: 0.8, tank: 0.7, boss: 1.0 },
-  rapid:  { grunt: 0.5, fast: 1.5, archer: 1.4, armored: 0.5, tank: 0.4, boss: 0.6 },
-  cannon: { grunt: 0.8, fast: 0.5, archer: 0.7, armored: 1.6, tank: 1.5, boss: 1.4 },
+  basic:  { grunt: 1.5, fast: 1.0, sapper: 1.0, archer: 1.0, armored: 0.8, tank: 0.7, boss: 1.0 },
+  rapid:  { grunt: 1.0, fast: 1.5, sapper: 1.5, archer: 1.8, armored: 0.5, tank: 0.4, boss: 0.6 },
+  cannon: { grunt: 0.8, fast: 0.5, sapper: 0.6, archer: 0.6, armored: 1.6, tank: 1.5, boss: 1.4 },
 };
 function matchupMult(towerType, enemyType) {
   const m = TYPE_MULTIPLIERS[towerType];
@@ -388,164 +405,211 @@ function rollAccuracy() {
 // Wave format: array of phases. Phase = { type, count, gap, delay?, hpMul?, speedMul?, rewardMul? }
 
 function makeLevel1Waves() {
-  // Pure grunt for first 3 waves (Arrow tutorial). Scouts start appearing wave 4.
-  // Player must now mix Arrow + Rapid to handle both types efficiently.
+  // Welcome — Grunt-only curriculum. Arrow tower is all you get; learn placement.
+  // No scouts, no bosses. Each wave a small step up in count + tempo + HP.
   return [
-    [{ type: "grunt", count: 4,  gap: 1.00, hpMul: 0.55 }],
-    [{ type: "grunt", count: 6,  gap: 0.90, hpMul: 0.70 }],
-    [{ type: "grunt", count: 8,  gap: 0.80, hpMul: 0.85 }],
-    [{ type: "grunt", count: 10, gap: 0.75, hpMul: 1.00 },
-     { type: "fast",  count: 3,  gap: 0.45, delay: 2.0, hpMul: 0.85 }],
-    [{ type: "grunt", count: 12, gap: 0.70, hpMul: 1.15 },
-     { type: "fast",  count: 5,  gap: 0.40, delay: 2.0 }],
-    [{ type: "grunt", count: 14, gap: 0.65, hpMul: 1.30, speedMul: 1.05 },
-     { type: "fast",  count: 7,  gap: 0.35, delay: 2.0 }],
-    [{ type: "fast",  count: 14, gap: 0.30 },
-     { type: "grunt", count: 10, gap: 0.55, delay: 2.0, hpMul: 1.30 }],
-    [{ type: "grunt", count: 16, gap: 0.55, hpMul: 1.50, speedMul: 1.10 },
-     { type: "fast",  count: 10, gap: 0.30, delay: 2.0 }],
-    [{ type: "grunt", count: 20, gap: 0.50, hpMul: 1.70, speedMul: 1.15 },
-     { type: "fast",  count: 12, gap: 0.28, delay: 2.0 }],
-    [{ type: "grunt", count: 24, gap: 0.45, hpMul: 1.90, speedMul: 1.25 },
-     { type: "fast",  count: 10, gap: 0.25, delay: 1.5 },
-     { type: "boss",  count: 1,  gap: 0,    delay: 3.0 }],
+    [{ type: "grunt", count: 4,  gap: 1.00, hpMul: 0.60 }],
+    [{ type: "grunt", count: 6,  gap: 0.90, hpMul: 0.75 }],
+    [{ type: "grunt", count: 8,  gap: 0.80, hpMul: 0.90 }],
+    [{ type: "grunt", count: 10, gap: 0.75, hpMul: 1.00 }],
+    [{ type: "grunt", count: 12, gap: 0.70, hpMul: 1.10 }],
+    [{ type: "grunt", count: 14, gap: 0.60, hpMul: 1.20 }],
+    [{ type: "grunt", count: 16, gap: 0.55, hpMul: 1.30, speedMul: 1.05 }],
+    [{ type: "grunt", count: 18, gap: 0.50, hpMul: 1.40, speedMul: 1.10 }],
+    [{ type: "grunt", count: 20, gap: 0.45, hpMul: 1.50, speedMul: 1.15 }],
+    // Finale: heavy rush + a "champion" grunt (no boss intro yet — that's L3+).
+    [{ type: "grunt", count: 24, gap: 0.40, hpMul: 1.60, speedMul: 1.20 },
+     { type: "grunt", count: 1,  gap: 0,    delay: 2.5, hpMul: 5.0 }],
   ];
 }
 
 function makeLevel5Waves() {
   // Archers' Ridge — Archer Grunt debut. Archers stop to fire at nearby towers.
-  // Wave curriculum: pure grunts (warm-up) → small archer intro → archer-heavy →
-  // mixed mid-game → finale with archer-escorted boss. Counts kept modest because
-  // the mechanic itself (towers can be damaged/destroyed) adds difficulty.
+  // Rapid is the strong counter (1.8×). T1 only (no upgrades yet).
   return [
-    [{ type: "grunt", count: 8, gap: 0.55 }],                                // W1: orient to the new map, no archers yet
-    [{ type: "grunt", count: 6, gap: 0.5 },                                  // W2: controlled archer intro (2)
-     { type: "archer", count: 2, gap: 1.5, delay: 1.5 }],
-    [{ type: "fast", count: 8, gap: 0.35 },                                  // W3: scouts force priority split
-     { type: "archer", count: 4, gap: 1.2, delay: 2 }],
-    [{ type: "archer", count: 8, gap: 0.9 }],                                // W4: pure archer pressure
-    [{ type: "armored", count: 4, gap: 0.8 },                                // W5: armored returns + archers
-     { type: "archer", count: 4, gap: 1.1, delay: 2 }],
-    // Mid-boss: full boss at 0.8 hpMul with archer escort.
-    [{ type: "boss", count: 1, gap: 0, hpMul: 0.8 },
+    // 1: orient — pure grunts
+    [{ type: "grunt", count: 8, gap: 0.6, hpMul: 0.85 }],
+    // 2: ARCHER INTRO (just 2, slow)
+    [{ type: "grunt",  count: 6, gap: 0.5 },
+     { type: "archer", count: 2, gap: 1.8, delay: 1.5 }],
+    // 3: scouts + small archer group
+    [{ type: "fast",   count: 10, gap: 0.4 },
+     { type: "archer", count: 3,  gap: 1.4, delay: 2.0 }],
+    // 4: archer-focused (Rapid earns its keep)
+    [{ type: "archer", count: 6, gap: 1.0 }],
+    // 5: armored + archers (Cannon needed for armored, but in archer range)
+    [{ type: "armored", count: 4, gap: 0.8 },
+     { type: "archer",  count: 4, gap: 1.2, delay: 2.0 }],
+    // 6: tank cameo + archers
+    [{ type: "tank",   count: 1, gap: 0 },
      { type: "archer", count: 5, gap: 1.0, delay: 1.5 }],
-    [{ type: "fast", count: 14, gap: 0.25 },                                 // W7: swarm + archers
-     { type: "archer", count: 6, gap: 0.9, delay: 1.5 }],
-    [{ type: "tank", count: 2, gap: 2.0 },                                   // W8: heavy + ranged
-     { type: "archer", count: 8, gap: 0.8, delay: 1.5 }],
-    [{ type: "grunt", count: 16, gap: 0.4 },                                 // W9: mass + ranged
-     { type: "archer", count: 7, gap: 0.9, delay: 2 }],
-    // Finale: boss + archer escort + tanks + grunts. The defining test.
-    [{ type: "fast", count: 16, gap: 0.22 },
-     { type: "archer", count: 10, gap: 0.7, delay: 1.5 },
-     { type: "armored", count: 8, gap: 0.55, delay: 1.5, hpMul: 1.1 },
-     { type: "tank", count: 3, gap: 1.6, delay: 1, hpMul: 1.2 },
-     { type: "boss", count: 1, gap: 0, delay: 3, hpMul: 1.4 }],
+    // 7: scout swarm + archers (split priority test)
+    [{ type: "fast",   count: 14, gap: 0.26 },
+     { type: "archer", count: 5,  gap: 1.0, delay: 1.5 }],
+    // 8: armored heavy + archers
+    [{ type: "armored", count: 8, gap: 0.6 },
+     { type: "archer",  count: 6, gap: 0.9, delay: 1.5 }],
+    // 9: tanks + archers
+    [{ type: "tank",   count: 2, gap: 2.0 },
+     { type: "grunt",  count: 12, gap: 0.4, delay: 1.5 },
+     { type: "archer", count: 6,  gap: 0.9, delay: 2.0 }],
+    // 10: finale — archer-escorted boss + everything
+    [{ type: "fast",    count: 16, gap: 0.24 },
+     { type: "archer",  count: 8,  gap: 0.8, delay: 1.5 },
+     { type: "armored", count: 8,  gap: 0.55, delay: 1.5, hpMul: 1.1 },
+     { type: "tank",    count: 3,  gap: 1.6, delay: 1.0, hpMul: 1.1 },
+     { type: "boss",    count: 1,  gap: 0, delay: 3, hpMul: 1.2 }],
+  ];
+}
+
+function makeLevel7Waves() {
+  // Saboteur's Run — Sapper debut. Mobile bombers walk the path while lobbing
+  // up to 3 explosives at any tower in 50px range. Rapid II (range 55, 1.5×
+  // sapper matchup) outranges sapper fire — that's the counter. Both Arrow
+  // and Rapid can upgrade in L7; this is the "arms race" tier opener.
+  return [
+    // 1: pure grunt warmup (orient on new path)
+    [{ type: "grunt", count: 8, gap: 0.55 }],
+    // 2: SAPPER INTRO — just 2, slow gap so player sees the behavior
+    [{ type: "grunt",  count: 6, gap: 0.5 },
+     { type: "sapper", count: 2, gap: 1.6, delay: 1.5 }],
+    // 3: scout + sapper mix (player must split priority)
+    [{ type: "fast",   count: 10, gap: 0.4 },
+     { type: "sapper", count: 3,  gap: 1.2, delay: 1.5 }],
+    // 4: sapper-focused (Rapid II earns its keep)
+    [{ type: "sapper", count: 6, gap: 1.0 }],
+    // 5: archer + sapper (stop-and-fire AND fire-on-move — chaos)
+    [{ type: "archer", count: 4, gap: 1.2 },
+     { type: "sapper", count: 4, gap: 1.0, delay: 1.5 }],
+    // 6: armored + sapper escort
+    [{ type: "armored", count: 5, gap: 0.7 },
+     { type: "sapper",  count: 5, gap: 0.9, delay: 1.5 }],
+    // 7: tank cameo + sapper swarm
+    [{ type: "tank",   count: 2, gap: 1.8 },
+     { type: "sapper", count: 8, gap: 0.7, delay: 1.5 }],
+    // 8: scout swarm + sappers (mobile threats stacked)
+    [{ type: "fast",   count: 18, gap: 0.25 },
+     { type: "sapper", count: 6,  gap: 0.7, delay: 1.5 }],
+    // 9: layered pressure — armored + archer + sapper
+    [{ type: "armored", count: 6, gap: 0.6 },
+     { type: "archer",  count: 4, gap: 1.0, delay: 1.5 },
+     { type: "sapper",  count: 6, gap: 0.8, delay: 2.0 }],
+    // 10: finale — boss escorted by everything, sapper-heavy
+    [{ type: "fast",    count: 14, gap: 0.25 },
+     { type: "sapper",  count: 10, gap: 0.7, delay: 1.5 },
+     { type: "archer",  count: 6,  gap: 0.9, delay: 1.5 },
+     { type: "armored", count: 6,  gap: 0.55, delay: 1.5, hpMul: 1.1 },
+     { type: "tank",    count: 3,  gap: 1.6, delay: 1.0, hpMul: 1.1 },
+     { type: "boss",    count: 1,  gap: 0, delay: 3, hpMul: 1.2 }],
   ];
 }
 
 function makeLevel4Waves() {
-  // Linear difficulty step up from L3. New: Armored Grunts force cannon usage
-  // or Arrow upgrades; T2 upgrades are unlocked so the upgrade pyramid begins.
+  // Iron Tide — Armored Grunt debut. Cannon's anti-armor role gets a real test.
+  // T1 only (no upgrades yet). Designed to be easily winnable with sensible play.
   return [
-    [{ type: "fast", count: 8, gap: 0.5, hpMul: 0.9 }],
-    [{ type: "fast", count: 10, gap: 0.38 },
-     { type: "grunt", count: 8, gap: 0.6, delay: 1.5 }],
-    [{ type: "grunt", count: 14, gap: 0.45 },
-     { type: "armored", count: 3, gap: 0.8, delay: 2 }],   // armored intro
-    [{ type: "armored", count: 6, gap: 0.7 },
-     { type: "fast", count: 6, gap: 0.3, delay: 1.5 }],
-    [{ type: "tank", count: 1, gap: 0 },
-     { type: "grunt", count: 12, gap: 0.4, delay: 1.5 },
-     { type: "armored", count: 4, gap: 0.7, delay: 1 }],
-    // Mid-boss: full strength boss as a wave-6 spike (hpMul 0.9 = 1080 HP).
-    [{ type: "boss", count: 1, gap: 0, hpMul: 0.9 },
-     { type: "tank", count: 1, gap: 0, delay: 1 },
-     { type: "armored", count: 6, gap: 0.6, delay: 2 }],
-    [{ type: "fast", count: 20, gap: 0.22 },
-     { type: "tank", count: 2, gap: 2.5, delay: 1 }],
-    [{ type: "grunt", count: 16, gap: 0.4, hpMul: 1.2 },
-     { type: "armored", count: 8, gap: 0.5, delay: 1.5 },
-     { type: "tank", count: 3, gap: 2, delay: 1 }],
-    [{ type: "fast", count: 14, gap: 0.22 },
-     { type: "armored", count: 8, gap: 0.5, delay: 1.5, hpMul: 1.15 },
-     { type: "tank", count: 4, gap: 1.8, delay: 1 }],
-    // Finale.
-    [{ type: "fast", count: 28, gap: 0.2, hpMul: 1.3 },
-     { type: "grunt", count: 20, gap: 0.35, delay: 1.5, hpMul: 1.3 },
-     { type: "armored", count: 10, gap: 0.5, delay: 1, hpMul: 1.2 },
-     { type: "tank", count: 7, gap: 1.1, delay: 1, hpMul: 1.4 },
-     { type: "boss", count: 1, gap: 0, delay: 3, hpMul: 1.8 }],
+    // 1: gentle grunt warmup (give time to place starter towers)
+    [{ type: "grunt", count: 6, gap: 0.8, hpMul: 0.8 }],
+    // 2: scout intro (Rapid earns its keep)
+    [{ type: "fast",  count: 8, gap: 0.55, hpMul: 0.9 }],
+    // 3: mixed grunts + scouts
+    [{ type: "grunt", count: 10, gap: 0.55 },
+     { type: "fast",  count: 6,  gap: 0.45, delay: 1.5 }],
+    // 4: ARMORED INTRO (small group — Cannon's debut)
+    [{ type: "grunt",   count: 8,  gap: 0.5 },
+     { type: "armored", count: 3,  gap: 0.9, delay: 2.0 }],
+    // 5: heavier armored + scouts
+    [{ type: "armored", count: 5,  gap: 0.8 },
+     { type: "fast",    count: 8,  gap: 0.4, delay: 1.5 }],
+    // 6: tank cameo (single)
+    [{ type: "tank",    count: 1,  gap: 0 },
+     { type: "grunt",   count: 12, gap: 0.45, delay: 1.5 },
+     { type: "armored", count: 4,  gap: 0.7, delay: 1.0 }],
+    // 7: scout swarm + tanks
+    [{ type: "fast",    count: 18, gap: 0.26 },
+     { type: "tank",    count: 2,  gap: 2.5, delay: 1.0 }],
+    // 8: armored push
+    [{ type: "armored", count: 8,  gap: 0.55 },
+     { type: "tank",    count: 2,  gap: 2.0, delay: 1.0 },
+     { type: "grunt",   count: 10, gap: 0.4, delay: 1.5, hpMul: 1.15 }],
+    // 9: layered pressure
+    [{ type: "fast",    count: 14, gap: 0.24 },
+     { type: "armored", count: 6,  gap: 0.55, delay: 1.5, hpMul: 1.1 },
+     { type: "tank",    count: 3,  gap: 1.8, delay: 1.0 }],
+    // 10: finale — armored heavy + tanks + boss
+    [{ type: "fast",    count: 20, gap: 0.22, hpMul: 1.1 },
+     { type: "grunt",   count: 18, gap: 0.38, delay: 1.5, hpMul: 1.2 },
+     { type: "armored", count: 10, gap: 0.5, delay: 1.0, hpMul: 1.15 },
+     { type: "tank",    count: 5,  gap: 1.4, delay: 1.0, hpMul: 1.2 },
+     { type: "boss",    count: 1,  gap: 0, delay: 3, hpMul: 1.3 }],
   ];
 }
 
 function makeLevel3Waves() {
-  // Monotonic difficulty climb, with a mini-boss spike on W6 (forces a Cannon)
-  // before the W10 finale (tank-heavy + full boss).
+  // Forbidden Ground — Tank debut + first Boss appearance. All three towers now
+  // available; Cannon is the new tool and tanks are the test. Boss caps W10.
   return [
-    [{ type: "fast",  count: 6,  gap: 0.6, hpMul: 0.85 }],
-    [{ type: "fast",  count: 8,  gap: 0.4 },
-     { type: "grunt", count: 6,  gap: 0.7, delay: 1.2 }],
+    [{ type: "grunt", count: 8,  gap: 0.6, hpMul: 0.85 }],
+    [{ type: "fast",  count: 8,  gap: 0.5 },
+     { type: "grunt", count: 6,  gap: 0.7, delay: 1.5 }],
     [{ type: "grunt", count: 14, gap: 0.5 }],
     [{ type: "grunt", count: 12, gap: 0.45 },
-     { type: "fast",  count: 5,  gap: 0.35, delay: 1.5 }],
-    // FIRST TANK
+     { type: "fast",  count: 6,  gap: 0.4, delay: 1.5 }],
+    // FIRST TANK — cue to buy a Cannon
     [{ type: "tank",  count: 1,  gap: 0 },
-     { type: "grunt", count: 10, gap: 0.45, delay: 1.5 }],
-    // MINI-BOSS — single boss with hpMul 0.8 = 960 HP, plus a tank escort.
-    [{ type: "boss",  count: 1,  gap: 0, hpMul: 0.8 },
-     { type: "tank",  count: 1,  gap: 0, delay: 1.0 },
-     { type: "grunt", count: 8,  gap: 0.5, delay: 2.0 }],
-    [{ type: "fast",  count: 18, gap: 0.26 },
-     { type: "tank",  count: 2,  gap: 2.5, delay: 1.0 }],
-    [{ type: "grunt", count: 14, gap: 0.4, hpMul: 1.1 },
+     { type: "grunt", count: 10, gap: 0.45, delay: 2.0 }],
+    // Tank pair + grunts
+    [{ type: "tank",  count: 2,  gap: 2.5 },
+     { type: "grunt", count: 10, gap: 0.45, delay: 1.5, hpMul: 1.1 }],
+    // Scout swarm + tank squeeze
+    [{ type: "fast",  count: 16, gap: 0.28 },
+     { type: "tank",  count: 2,  gap: 2.5, delay: 1.5 }],
+    // Tank-heavy + grunts
+    [{ type: "grunt", count: 14, gap: 0.4, hpMul: 1.15 },
      { type: "tank",  count: 3,  gap: 2.0, delay: 1.5 }],
+    // Layered pressure
     [{ type: "fast",  count: 14, gap: 0.24 },
      { type: "grunt", count: 12, gap: 0.4, delay: 1.5, hpMul: 1.2 },
-     { type: "tank",  count: 4,  gap: 1.8, delay: 1.0 }],
-    // Finale.
-    [{ type: "fast",  count: 25, gap: 0.22, hpMul: 1.3 },
-     { type: "grunt", count: 20, gap: 0.4, delay: 1.5, hpMul: 1.3 },
-     { type: "tank",  count: 7,  gap: 1.2, delay: 1.0, hpMul: 1.4 },
-     { type: "boss",  count: 1,  gap: 0, delay: 3, hpMul: 1.6 }],
+     { type: "tank",  count: 3,  gap: 2.0, delay: 1.0 }],
+    // Finale — FIRST BOSS
+    [{ type: "fast",  count: 18, gap: 0.24 },
+     { type: "grunt", count: 16, gap: 0.4, delay: 1.5, hpMul: 1.3 },
+     { type: "tank",  count: 4,  gap: 1.6, delay: 1.0, hpMul: 1.2 },
+     { type: "boss",  count: 1,  gap: 0, delay: 3 }],
   ];
 }
 
 function makeLevel2Waves() {
-  // Difficulty curve climbs monotonically. Tanks introduced at W5 (after
-  // economy allows a Cannon) and increase through W10 finale.
+  // Tight Turns — Scout debut. Grunt + Scout only, no tank, no boss.
+  // Player gets Rapid tower for the first time and learns the anti-scout role.
   return [
-    // 1: gentle scout intro
-    [{ type: "fast", count: 5, gap: 0.7, hpMul: 0.8 }],
-    // 2: scouts + grunts (mixed pressure)
-    [{ type: "fast", count: 6, gap: 0.4 },
-     { type: "grunt", count: 6, gap: 0.7, delay: 1.2 }],
-    // 3: pure grunt
-    [{ type: "grunt", count: 12, gap: 0.55 }],
-    // 4: heavier grunt mix (no tank yet — save for cannon)
-    [{ type: "grunt", count: 10, gap: 0.5 },
-     { type: "fast", count: 4, gap: 0.4, delay: 1.5 }],
-    // 5: FIRST TANK (cannon should be affordable now)
-    [{ type: "tank", count: 1, gap: 0 },
-     { type: "grunt", count: 8, gap: 0.45, delay: 1.5 }],
-    // 6: tank + heavier grunts
-    [{ type: "grunt", count: 14, gap: 0.45, hpMul: 1.1 },
-     { type: "tank", count: 1, gap: 0, delay: 1.5 }],
-    // 7: scout swarm + a couple of tanks
-    [{ type: "fast", count: 16, gap: 0.28 },
-     { type: "tank", count: 2, gap: 2.5, delay: 1.0 }],
-    // 8: tank-heavy with grunts
-    [{ type: "grunt", count: 14, gap: 0.4, hpMul: 1.2 },
-     { type: "tank", count: 3, gap: 2.0, delay: 1.5 }],
-    // 9: layered everything
-    [{ type: "fast", count: 12, gap: 0.25 },
-     { type: "grunt", count: 12, gap: 0.45, delay: 1.5, hpMul: 1.2 },
-     { type: "tank", count: 4, gap: 1.8, delay: 1.0 }],
-    // 10: finale + boss
-    [{ type: "fast", count: 25, gap: 0.22, hpMul: 1.2 },
-     { type: "grunt", count: 18, gap: 0.4, delay: 1.5, hpMul: 1.3 },
-     { type: "tank", count: 6, gap: 1.2, delay: 1.0, hpMul: 1.3 },
-     { type: "boss", count: 1, gap: 0, delay: 3, hpMul: 1.5 }],
+    // 1: reminder grunt wave
+    [{ type: "grunt", count: 6, gap: 0.7, hpMul: 0.8 }],
+    // 2: SCOUT INTRO (small group, slow gap)
+    [{ type: "fast",  count: 4, gap: 0.7, hpMul: 0.9 }],
+    // 3: scouts faster
+    [{ type: "fast",  count: 7, gap: 0.5 }],
+    // 4: mixed — first time both types together
+    [{ type: "grunt", count: 8, gap: 0.6 },
+     { type: "fast",  count: 5, gap: 0.45, delay: 2.0 }],
+    // 5: scout swarm — Rapid's moment to shine
+    [{ type: "fast",  count: 14, gap: 0.32 }],
+    // 6: layered grunts + scouts
+    [{ type: "grunt", count: 12, gap: 0.5, hpMul: 1.1 },
+     { type: "fast",  count: 8,  gap: 0.4, delay: 1.5 }],
+    // 7: heavier grunts
+    [{ type: "grunt", count: 16, gap: 0.45, hpMul: 1.2 },
+     { type: "fast",  count: 6,  gap: 0.35, delay: 1.5 }],
+    // 8: scout-heavy
+    [{ type: "fast",  count: 22, gap: 0.26 },
+     { type: "grunt", count: 8,  gap: 0.5, delay: 1.5, hpMul: 1.2 }],
+    // 9: layered pressure
+    [{ type: "grunt", count: 18, gap: 0.4, hpMul: 1.3 },
+     { type: "fast",  count: 14, gap: 0.28, delay: 1.5 }],
+    // 10: finale — big mixed rush (no boss yet)
+    [{ type: "fast",  count: 28, gap: 0.22, hpMul: 1.2 },
+     { type: "grunt", count: 22, gap: 0.38, delay: 1.5, hpMul: 1.4, speedMul: 1.1 },
+     { type: "grunt", count: 1,  gap: 0,    delay: 3.0, hpMul: 6.0 }],
   ];
 }
 
@@ -555,7 +619,8 @@ const LEVELS = [
     startGold: 25,
     startLives: 20,
     waveBonus: 6,
-    maxTier: 0,   // T1 only — upgrades unlock on Level 3+
+    maxTier: 0,   // Upgrades unlock at L6.
+    availableTowers: ["basic"],
     pathCells: [
       [0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2],
       [5, 3], [5, 4], [5, 5], [5, 6], [5, 7],
@@ -572,7 +637,8 @@ const LEVELS = [
     startGold: 50,
     startLives: 10,
     waveBonus: 6,
-    maxTier: 0,   // T1 only — upgrades unlock on Level 3+
+    maxTier: 0,   // Upgrades unlock at L6.
+    availableTowers: ["basic", "rapid"],
     pathCells: [
       [0, 1], [1, 1], [2, 1], [3, 1],
       [3, 2], [3, 3],
@@ -602,6 +668,7 @@ const LEVELS = [
     startLives: 10,
     waveBonus: 6,
     maxTier: 0,
+    availableTowers: ["basic", "rapid", "cannon"],
     // Similar snake-style path but distinct from L2 — three U-turns down the board.
     pathCells: [
       [0, 6], [1, 6], [2, 6], [3, 6],
@@ -630,11 +697,12 @@ const LEVELS = [
     waves: makeLevel3Waves(),
   },
   {
-    name: "Level 4 — Upgrade Yard",
-    startGold: 60,
+    name: "Level 4 — Iron Tide",
+    startGold: 75,
     startLives: 10,
     waveBonus: 6,
-    maxTier: 1,   // T2 upgrades unlocked here. T3 still gated.
+    maxTier: 0,   // Upgrades unlock at L6.
+    availableTowers: ["basic", "rapid", "cannon"],
     pathCells: [
       [0, 3], [1, 3], [2, 3],
       [2, 4], [2, 5],
@@ -655,6 +723,7 @@ const LEVELS = [
     // 8 blocks — more aggressive than L3. Cover the obvious super-spots so
     // players must use second-best placements or upgrade existing towers.
     blockedCells: [
+      [3, 4],  // first-bend anchor (covers entry (0,3)-(2,3) AND (2,4)(2,5)(3,5)(4,5)(5,5) — too good to leave open near spawn)
       [4, 4],  // first U-turn center
       [6, 5],  // between (5,5) and (8,5)
       [7, 4],  // pocket above
@@ -671,7 +740,8 @@ const LEVELS = [
     startGold: 70,
     startLives: 10,
     waveBonus: 7,
-    maxTier: 1,   // T2 still cap (T3 unlocks at L7 per roadmap)
+    maxTier: 0,   // Upgrades unlock at L6.
+    availableTowers: ["basic", "rapid", "cannon"],
     // Two long horizontal corridors (top + mid) with a connecting vertical column.
     // Lots of "tower neighborhood" spots — but the safe-far positions are blocked,
     // pushing the player into archer range where Rapid is the counter.
@@ -695,6 +765,76 @@ const LEVELS = [
       [15, 13], // prime late-path corner
     ],
     waves: makeLevel5Waves(),
+  },
+  {
+    name: "Level 6 — Ridge Reclaimed",
+    startGold: 70,
+    startLives: 10,
+    waveBonus: 7,
+    // Upgrade gate: Arrow tower can be upgraded to T2 here. Rapid/Cannon stay
+    // T1 until later levels unlock them. Wave-end repair is global from L6
+    // onward. Path: "The Long Approach" — 10-cell horizontal entry corridor
+    // pushes the first turn far from spawn (player can't cheap-anchor a tower
+    // right next to the gate), then symmetric tall climbs frame a top zigzag.
+    maxTier: 0,
+    maxTierByType: { basic: 1 },
+    availableTowers: ["basic", "rapid", "cannon"],
+    pathCells: [
+      [0, 10], [1, 10], [2, 10], [3, 10], [4, 10], [5, 10], [6, 10], [7, 10], [8, 10], [9, 10],
+      [9, 9], [9, 8], [9, 7], [9, 6], [9, 5], [9, 4],
+      [10, 4],
+      [10, 3], [10, 2],
+      [11, 2], [12, 2], [13, 2],
+      [13, 3], [13, 4], [13, 5],
+      [14, 5], [15, 5], [16, 5],
+      [16, 6], [16, 7], [16, 8], [16, 9], [16, 10],
+      [17, 10], [18, 10], [19, 10],
+    ],
+    blockedCells: [
+      [8, 7],   // left-side Cannon anchor for column-9 climb
+      [10, 7],  // right-side Cannon anchor for column-9 climb
+      [8, 9],   // entry-side first-turn super-spot
+      [10, 9],  // exit-side first-turn super-spot
+      [12, 3],  // peak super-spot covering (11,2)-(13,2) + descent corner
+      [15, 7],  // covers mid plateau + right descent
+      [15, 11], // exit-lane super-spot
+    ],
+    waves: makeLevel5Waves(),
+  },
+  {
+    name: "Level 7 — Saboteur's Run",
+    startGold: 80,
+    startLives: 10,
+    waveBonus: 8,
+    // Arms-race tier opener. Player gets Rapid II upgrade (range 55 outranges
+    // sapper 50, 1.5× matchup). Enemy gets Sappers — mobile bombers that
+    // walk the path firing up to 3 explosives at towers in 50px range.
+    // Path "The Crook": top entry → drop → mid corridor with a U-pocket →
+    // bottom corridor → exit. The U-pocket creates a tower neighborhood
+    // where multiple sappers can pile on a single tower.
+    maxTier: 0,
+    maxTierByType: { basic: 1, rapid: 1 },
+    availableTowers: ["basic", "rapid", "cannon"],
+    pathCells: [
+      [0, 3], [1, 3], [2, 3], [3, 3], [4, 3], [5, 3], [6, 3],
+      [6, 4], [6, 5],
+      [7, 5], [8, 5], [9, 5],
+      [9, 6],
+      [9, 7], [8, 7], [7, 7],
+      [7, 8], [8, 8], [9, 8], [10, 8], [11, 8], [12, 8], [13, 8],
+      [13, 9], [13, 10],
+      [13, 11], [14, 11], [15, 11], [16, 11],
+      [16, 12],
+      [16, 13], [17, 13], [18, 13], [19, 13],
+    ],
+    blockedCells: [
+      [5, 4],   // first-bend anchor (covers entry + drop)
+      [8, 6],   // U-pocket center super-spot
+      [11, 9],  // mid-descent multi-segment anchor
+      [14, 9],  // late-descent anchor
+      [17, 11], // exit-lane anchor
+    ],
+    waves: makeLevel7Waves(),
   },
 ];
 
@@ -860,7 +1000,10 @@ function canSwitchLevel() {
 
 function rebuildTowerPicker() {
   elPick.innerHTML = "";
-  for (const key of Object.keys(TOWER_TIERS)) {
+  const allowed = state.level && state.level.availableTowers
+    ? state.level.availableTowers
+    : Object.keys(TOWER_TIERS);
+  for (const key of allowed) {
     const def = tierDef(key, 0);
     const card = document.createElement("div");
     card.className = "tower-card" + (key === state.selectedType ? " selected" : "");
@@ -900,7 +1043,7 @@ function refreshWavePreview() {
   const counts = {};
   for (const phase of wave) counts[phase.type] = (counts[phase.type] || 0) + phase.count;
   const parts = [];
-  for (const k of ["fast", "grunt", "archer", "armored", "tank", "boss"]) {
+  for (const k of ["fast", "grunt", "sapper", "archer", "armored", "tank", "boss"]) {
     if (!counts[k]) continue;
     const name = ENEMY_TYPES[k].name + (counts[k] > 1 ? "s" : "");
     parts.push(`<span class="enemy ${k}">${counts[k]} ${name}</span>`);
@@ -931,7 +1074,7 @@ function loadLevel(idx) {
   state.projectiles = [];
   state.fxTracers = [];
   state.floats = [];
-  state.selectedType = "basic";
+  state.selectedType = (lvl.availableTowers && lvl.availableTowers[0]) || "basic";
   state.selectedTower = null;
   state.gameOver = false;
   state.won = false;
@@ -999,6 +1142,7 @@ function tryPlaceTower(cx, cy) {
     hpFlash: 0,
     dmgTaken: 0,
     dmgTakenByType: {},
+    waveDmg: 0,
   });
   rebuildLevelPick();
   flash(`Placed ${def.name}.`);
@@ -1048,8 +1192,10 @@ function refreshTowerPanel() {
   if (cur.splash) lines.push(statLine("Splash", cur.splash, next ? next.splash : null));
   lines.push(`<div class="stat-line"><span></span><span style="color: var(--muted); font-size: 11px;">${matchupSummary(t.type)}</span></div>`);
   elTpStats.innerHTML = lines.join("");
-  // Upgrade button — respect level's maxTier lock.
-  const maxTier = (state.level && state.level.maxTier !== undefined) ? state.level.maxTier : 2;
+  // Upgrade button — respect level's maxTier lock (per-type override wins).
+  const perType = state.level && state.level.maxTierByType && state.level.maxTierByType[t.type];
+  const maxTier = (perType !== undefined) ? perType
+    : (state.level && state.level.maxTier !== undefined) ? state.level.maxTier : 2;
   const canUpgrade = next && t.tier < maxTier;
   if (canUpgrade) {
     elTpUpgrade.textContent = `Upgrade → ${next.name}  $${next.cost}`;
@@ -1094,6 +1240,7 @@ function upgradeTower(t) {
   // Upgrade rebuilds the tower at full HP at the new tier cap.
   t.maxHp = next.hp;
   t.hp = next.hp;
+  t.waveDmg = 0;
   flash(`Upgraded to ${next.name}.`);
   refreshTowerPanel();
   updateUI();
@@ -1240,6 +1387,7 @@ function spawnEnemy(phase) {
     reached: false,
     spawnTime: state.gameTime,
     dmgTaken: 0,
+    ammo: def.ammo,
   });
   const es = state.analytics.enemyStats;
   if (!es[phase.type]) es[phase.type] = { spawned: 0, killed: 0, leaked: 0, deathProgresses: [], aliveTimes: [], dmgAbsorbed: 0 };
@@ -1294,6 +1442,7 @@ function damageTower(tower, dmg, fromType) {
   tower.hp -= dmg;
   tower.hpFlash = 0.25;
   tower.dmgTaken += dmg;
+  tower.waveDmg += dmg;
   tower.dmgTakenByType[fromType] = (tower.dmgTakenByType[fromType] || 0) + dmg;
   state.analytics.towerDamageByEnemy[fromType] =
     (state.analytics.towerDamageByEnemy[fromType] || 0) + dmg;
@@ -1379,6 +1528,21 @@ function update(dt) {
       } else {
         e.stopped = false;
       }
+    }
+
+    // Mobile-ranged enemies (sappers) fire while walking — they never stop.
+    // Limited ammo; once spent, they're just fast walkers until end of path.
+    if (e.def.kind === "mobile-ranged") {
+      e.fireCooldown = (e.fireCooldown || 0) - dt;
+      if ((e.ammo || 0) > 0 && e.fireCooldown <= 0) {
+        const tgt = pickTowerTarget(e);
+        if (tgt) {
+          enemyFireAtTower(e, tgt);
+          e.ammo--;
+          e.fireCooldown = 1 / e.def.fireRate;
+        }
+      }
+      // fall through to movement — no `continue`
     }
 
     const from = state.pathPx[e.idx];
@@ -1504,9 +1668,25 @@ function update(dt) {
   if (state.inWave && isSpawnDone() && state.enemies.length === 0) {
     state.inWave = false;
     state.gold += state.level.waveBonus;
+    // Wave-end repair: heal 25% of dmg taken this wave (capped at maxHp).
+    // Applies to all surviving towers, all tiers. Destroyed towers are already
+    // removed from state.towers, so they don't heal.
+    let totalHealed = 0;
+    for (const t of state.towers) {
+      if (t.waveDmg > 0 && t.hp < t.maxHp) {
+        const heal = Math.floor(t.waveDmg * 0.25);
+        if (heal > 0) {
+          const before = t.hp;
+          t.hp = Math.min(t.maxHp, t.hp + heal);
+          totalHealed += (t.hp - before);
+        }
+      }
+      t.waveDmg = 0;
+    }
     closeCurrentWaveLog();
     refreshWavePreview();
-    flash(`Wave ${state.waveIdx} cleared! +${state.level.waveBonus} gold.`);
+    const healMsg = totalHealed > 0 ? ` Repairs: +${totalHealed} HP.` : "";
+    flash(`Wave ${state.waveIdx} cleared! +${state.level.waveBonus} gold.${healMsg}`);
     if (state.waveIdx >= state.level.waves.length) endGame(true);
   }
 
@@ -1681,7 +1861,7 @@ function formatReport(won, stars) {
 
   // Damage matrix: rows = towers, cols = enemy types.
   const towerKeys = ["basic", "rapid", "cannon"];
-  const enemyKeys = ["grunt", "fast", "archer", "armored", "tank", "boss"];
+  const enemyKeys = ["grunt", "fast", "sapper", "archer", "armored", "tank", "boss"];
   const towerLabel = (k) => k === "basic" ? "Arrow" : k === "rapid" ? "Rapid" : "Cannon";
   const dmRows = [];
   const headerCols = enemyKeys.map(k => ENEMY_TYPES[k].name.padStart(8)).join(" ");
@@ -2032,6 +2212,18 @@ function render() {
       ctx.beginPath();
       ctx.arc(e.x, e.y - e.def.size + 2, e.def.size - 2, Math.PI * 1.15, Math.PI * 1.85);
       ctx.stroke();
+    }
+    // Sapper ammo pips — small dots above the enemy, fade as ammo is spent.
+    if (e.def.kind === "mobile-ranged") {
+      const maxAmmo = e.def.ammo || 0;
+      const ammo = e.ammo || 0;
+      const startX = e.x - (maxAmmo - 1) * 2;
+      for (let i = 0; i < maxAmmo; i++) {
+        ctx.fillStyle = i < ammo ? "#ffd86a" : "rgba(255,216,106,0.18)";
+        ctx.beginPath();
+        ctx.arc(startX + i * 4, e.y - e.def.size - 3, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     // HP bar.
     const w = Math.max(18, e.def.size * 2 + 4), h = 4;
